@@ -15,7 +15,8 @@
   *          | M4   | PB11 TIM2_CH4  | PB15 | PC6  A4  | PC7  B4  | TIM8         |
   *
   *          TB6612 片 1（M1/M2）STBY -> PC0，片 2（M3/M4）STBY -> PC1。
-  *          每个 H 桥通道使用 2 根线：IN1 = 方向，IN2 = PWM。
+  *          每个 H 桥通道使用 2 根线：IN1 = 方向，IN2 = PWM；
+  *          TB6612 自身的 PWMA/PWMB 必须固定接 3.3 V（内部与方向逻辑相与）。
   *
   *          使用顺序（应用层）：
   *            1. CubeMX 生成的 MX_TIMx_Init()/MX_ADC1_Init() 已在 main() 中调用；

@@ -11,5 +11,6 @@ void Motor_Init(void) {
 }
 
 void Motor_Test(void) {
-    BSP_Motor_SetDuty(1,0.5f);
+    BSP_Motor_SetDuty(BSP_MOTOR_1,0.6f);
+    BSP_Motor_Update();
 }

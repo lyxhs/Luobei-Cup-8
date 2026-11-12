@@ -5,7 +5,7 @@
   * @details
   *          PWM      ：TIM2 四通道，10 kHz（PSC=71，ARR=99），占空比 0~ARR。
   *          方向     ：每个 H 桥通道只占用 1 个 GPIO，接 TB6612 的 IN1；
-  *                     IN2 接 PWM，STBY 按驱动片分组使能。真值表：
+  *                     IN2 接 PWM，PWMA/PWMB 固定接 3.3 V，STBY 按驱动片分组使能。真值表：
   *                       IN1=0, IN2=duty  -> 正转，平均电压 +duty*Vbat
   *                       IN1=1, IN2=duty  -> 反转，平均电压 -(1-duty)*Vbat
   *                       IN1=0, IN2=0     -> 惰行
