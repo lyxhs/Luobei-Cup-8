@@ -18,9 +18,10 @@ typedef struct {
     float out;            // 上次输出，外部可观测
 } PID_t;
 
-void PID_Init(PID_t *pid, float kp, float ki, float kd,
-              float integral_max, float output_max);
-float PID_Calc(PID_t *pid, float target, float measure, float dt);
-void  PID_Reset(PID_t *pid);
+
+
+void PID_Init(float kp, float ki, float kd,float integral_max, float output_max,int id);
+float PID_Calc(float target, float measure, float dt,int id);
+void  PID_Reset(int id);
 
 #endif //COMPONENTS_PID_H

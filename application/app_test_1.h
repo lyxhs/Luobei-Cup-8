@@ -13,3 +13,7 @@
 void Motor_Init(void);
 
 void Motor_Test(void);
+
+void PID_test(void);
+
+void Motor_Get_Speed(void);
