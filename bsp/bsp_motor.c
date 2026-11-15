@@ -333,6 +333,11 @@ void BSP_Motor_Update(void)
 
 void BSP_Motor_SetDuty(BSP_MotorId_t id, float duty)
 {
+    if (duty > 0) {
+        duty = BSP_MOTOR_COMPENSATION_VAL+(1.0f-BSP_MOTOR_COMPENSATION_VAL)*duty;
+    }else if (duty < 0) {
+        duty = -BSP_MOTOR_COMPENSATION_VAL+(1.0f-BSP_MOTOR_COMPENSATION_VAL)*duty;
+    }
     if (bsp_motor_is_valid(id) == false)
     {
         return;
