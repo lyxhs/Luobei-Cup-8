@@ -333,11 +333,14 @@ void BSP_Motor_Update(void)
 
 void BSP_Motor_SetDuty(BSP_MotorId_t id, float duty)
 {
-    if (duty > 0) {
-        duty = BSP_MOTOR_COMPENSATION_VAL+(1.0f-BSP_MOTOR_COMPENSATION_VAL)*duty;
-    }else if (duty < 0) {
-        duty = -BSP_MOTOR_COMPENSATION_VAL+(1.0f-BSP_MOTOR_COMPENSATION_VAL)*duty;
-    }
+    /* 本函数是"占空比直通"：duty 必须线性对应输出电压（-1.0~+1.0 = -100%~+100%）。
+     * MG310 的静摩擦死区补偿不要加在这里，因为那会把 duty 变成
+     * "0.55~1.0 的映射"，带来三个问题：
+     *   ① 零点不连续：duty=0 输出 0，duty=0.001 却输出 0.55，低速会抖动；
+     *   ② 速度环增益（斜率 0.45）与偏置（0.55）全变，PID 参数必须全部重整定；
+     *   ③ BSP_Motor_SetVoltage() 内部也走本函数，其返回值按未补偿的 duty 计算，
+     *      会与实际输出电压不符。
+     * 正确做法：在应用层对 PID 输出做"只抬升小输出"的前馈补偿，保持本函数线性。 */
     if (bsp_motor_is_valid(id) == false)
     {
         return;

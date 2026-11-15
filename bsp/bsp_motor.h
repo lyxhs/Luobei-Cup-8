@@ -76,8 +76,6 @@ extern "C" {
 /** @brief 占空比死区，|duty| 小于该值时按惰行处理。 */
 #define BSP_MOTOR_DUTY_DEADBAND         (0.001f)
 
-#define BSP_MOTOR_COMPENSATION_VAL      (0.55f)
-
 /* ============================ 类型定义 ==================================== */
 
 /**

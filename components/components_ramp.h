@@ -23,7 +23,27 @@
 #ifndef COMPONENTS_RAMP_H
 #define COMPONENTS_RAMP_H
 
-#include "components_chassis.h"
+/* 车体速度类型 ChassisVel_t：
+ *   优先使用 components_chassis.h（麦轮运动学模块）里的定义；
+ *   如果该模块还没同步到本地/仓库，下面用一份等价定义兜底，
+ *   保证本文件的斜坡功能可以独立编译、独立使用。
+ *   两份定义字段完全一致（vx / vy / wz 三个 float），内存布局相同、
+ *   ABI 兼容，将来 chassis 模块入库后无需改动调用方代码。
+ *   （等 chassis 正式提交后，这段 fallback 自然失效，可以删掉。） */
+#if defined(__has_include)
+#  if __has_include("components_chassis.h")
+#    include "components_chassis.h"
+#    define RAMP_HAVE_CHASSIS_TYPES 1
+#  endif
+#endif
+
+#ifndef RAMP_HAVE_CHASSIS_TYPES
+typedef struct {
+    float vx;   /* m/s，向前为正 */
+    float vy;   /* m/s，向左为正 */
+    float wz;   /* rad/s，逆时针为正 */
+} ChassisVel_t;
+#endif
 
 /* ---- 单值斜坡 ---- */
 typedef struct {
