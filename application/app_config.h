@@ -49,11 +49,11 @@
 /* 输出是 duty(-1~1)，反馈是 rpm，所以 Kp 的量纲是 duty/rpm
  * 当前值来源：2026-11-17 单轮(M1)实车闭环验证（app_test_1 的原硬编码值）。
  * 调参只改这里，不要再在代码里写死数字。 */
-#define CFG_PID_KP               0.0120f
-#define CFG_PID_KI               0.0120f
+#define CFG_PID_KP               0.004f
+#define CFG_PID_KI               0.0250f
 #define CFG_PID_KD               0.00005f /* 很小，可用；若要加大 Kd 必须先给反馈串 LPF（见第6节） */
-#define CFG_PID_INTEGRAL_MAX     0.8000f  /* I 项对输出的最大贡献，取 output_max 量级 */
-#define CFG_PID_OUTPUT_MAX       1.0000f  /* duty 限幅 */
+#define CFG_PID_INTEGRAL_MAX     0.7000f  /* I 项对输出的最大贡献，取 output_max 量级 */
+#define CFG_PID_OUTPUT_MAX       0.9500f  /* duty 限幅 */
 
 /* ==================== 6. 反馈滤波 ==================== */
 #define CFG_SPEED_LPF_HZ         25.0f    /* 测速低通截止频率 Hz（1kHz环时≈TASK6的alpha0.15） */

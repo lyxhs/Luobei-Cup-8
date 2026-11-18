@@ -1,16 +1,15 @@
 /**
   ******************************************************************************
   * @file    bsp_motor.c
-  * @brief   MG310 直流减速电机 + TB6612FNG 驱动实现（BSP 层）
+  * @brief   MG310 直流减速电机 + AT8236 驱动实现（BSP 层）
   * @details
   *          PWM      ：TIM2 四通道，10 kHz（PSC=71，ARR=99），占空比 0~ARR。
-  *          方向     ：每个 H 桥通道只占用 1 个 GPIO，接 TB6612 的 IN1；
-  *                     IN2 接 PWM，PWMA/PWMB 固定接 3.3 V，STBY 按驱动片分组使能。真值表：
-  *                       IN1=0, IN2=duty  -> 正转，平均电压 +duty*Vbat
-  *                       IN1=1, IN2=duty  -> 反转，平均电压 -(1-duty)*Vbat
-  *                       IN1=0, IN2=0     -> 惰行
-  *                       IN1=1, IN2=1     -> 短路制动
-  *                     因此反转时驱动内部自动取互补占空比（1-|duty|）。
+  *          方向     ：IN1 = 方向，IN2 = PWM。AT8236 真值表：
+  *                       IN1=1, IN2=D  -> 正转，平均电压 (1-D)*Vbat
+  *                       IN1=0, IN2=D  -> 反转，平均电压 -D*Vbat
+  *                       IN1=0, IN2=0  -> 停止
+  *                       IN1=1, IN2=0  -> 满速正转，不能用来停止
+  *                     两个方向启动门槛不同，apply_output 内做最小占空比提升。
   *          编码器   ：TIM1/TIM5/TIM3/TIM8 正交编码器模式（TI12，4 倍频），
   *                     16 位计数器，读取增量后换算为转速。
   *          电池电压 ：ADC1_IN12(PC2) + DMA 循环采样，用于电压->占空比换算。
@@ -50,25 +49,24 @@ typedef struct
 {
     TIM_HandleTypeDef *pwm;         /**< PWM 定时器句柄 */
     uint32_t           pwm_channel; /**< PWM 通道 */
-    GPIO_TypeDef      *dir_port;    /**< 方向引脚端口（接 TB6612 IN1） */
+    GPIO_TypeDef      *dir_port;    /**< 方向引脚端口（接 AT8236 IN1） */
     uint16_t           dir_pin;     /**< 方向引脚 */
     TIM_HandleTypeDef *enc;         /**< 编码器定时器句柄 */
-    uint8_t            driver;      /**< 所属 TB6612 片号：0 -> PC0，1 -> PC1 */
 } BSP_MotorHw_t;
 
 /* Private macro -------------------------------------------------------------*/
 /* 电机 M1~M4 的硬件映射，顺序必须与 BSP_MotorId_t 一致 */
 static const BSP_MotorHw_t s_hw[BSP_MOTOR_COUNT] =
 {
-    { &htim2, TIM_CHANNEL_2, GPIOB, GPIO_PIN_12, &htim1, 0U },  /* M1 */
-    { &htim2, TIM_CHANNEL_1, GPIOB, GPIO_PIN_13, &htim5, 0U },  /* M2 */
-    { &htim2, TIM_CHANNEL_3, GPIOB, GPIO_PIN_14, &htim3, 1U },  /* M3 */
-    { &htim2, TIM_CHANNEL_4, GPIOB, GPIO_PIN_15, &htim8, 1U },  /* M4 */
+    { &htim2, TIM_CHANNEL_2, GPIOB, GPIO_PIN_15, &htim1 },  /* M1 */
+    { &htim2, TIM_CHANNEL_1, GPIOB, GPIO_PIN_14, &htim5 },  /* M2 */
+    { &htim2, TIM_CHANNEL_3, GPIOB, GPIO_PIN_13, &htim3 },  /* M3 */
+    { &htim2, TIM_CHANNEL_4, GPIOB, GPIO_PIN_12, &htim8 },  /* M4 */
 };
 
-/* 两片 TB6612 的 STBY 引脚 */
-static GPIO_TypeDef * const s_stby_port[2] = { GPIOC, GPIOC };
-static const uint16_t s_stby_pin[2]        = { GPIO_PIN_0, GPIO_PIN_1 };
+/* 交接包实测默认值，接线不同时用 Set*Invert 重新标定 */
+static const uint8_t s_drive_inv_default[BSP_MOTOR_COUNT] = { 1U, 1U, 0U, 0U };
+static const uint8_t s_enc_inv_default[BSP_MOTOR_COUNT]   = { 0U, 0U, 0U, 1U };
 
 /* 运行状态 */
 static uint16_t s_last_cnt[BSP_MOTOR_COUNT];    /* 上次读取的计数器值 */
@@ -83,7 +81,7 @@ static uint8_t  s_state[BSP_MOTOR_COUNT];       /* BSP_MotorState_t */
 static uint32_t s_last_cycles;                  /* 上次 Update 的 DWT 周期数 */
 static float    s_battery_divider;              /* 电池分压比 */
 static float    s_vbat;                         /* 滤波后的电池电压 */
-static uint8_t  s_enabled;                      /* STBY 状态 */
+static uint8_t  s_enabled;                      /* 软件输出使能 */
 static uint8_t  s_initialized;                  /* 初始化标志 */
 static volatile uint16_t s_adc_buf[BSP_MOTOR_ADC_SAMPLES]; /* ADC DMA 目标缓冲区 */
 
@@ -140,24 +138,27 @@ static void bsp_motor_apply_output(BSP_MotorId_t id)
     const BSP_MotorHw_t *hw = &s_hw[id];
     float   duty = s_duty[id];
     float   arr  = (float)hw->pwm->Init.Period;
+    float   min_pct;
+    float   mag_pct;
     uint32_t ccr;
     GPIO_PinState dir;
 
     if (duty > BSP_MOTOR_DUTY_DEADBAND)
     {
-        /* 正转：IN1=0，IN2=PWM，平均电压 = duty * Vbat */
-        dir = GPIO_PIN_RESET;
-        ccr = (uint32_t)(duty * arr + 0.5f);
+        min_pct = BSP_MOTOR_MIN_IN1_HIGH_PCT;
+        mag_pct = min_pct + (100.0f - min_pct) * duty;
+        dir = GPIO_PIN_SET;
+        ccr = (uint32_t)(arr - (mag_pct * arr / 100.0f) + 0.5f);
     }
     else if (duty < -BSP_MOTOR_DUTY_DEADBAND)
     {
-        /* 反转：IN1=1，IN2=PWM，平均电压 = -(1 - |duty|) * Vbat */
-        dir = GPIO_PIN_SET;
-        ccr = (uint32_t)((1.0f + duty) * arr + 0.5f);
+        min_pct = BSP_MOTOR_MIN_IN1_LOW_PCT;
+        mag_pct = min_pct + (100.0f - min_pct) * (-duty);
+        dir = GPIO_PIN_RESET;
+        ccr = (uint32_t)(mag_pct * arr / 100.0f + 0.5f);
     }
     else
     {
-        /* 惰行：IN1=0，IN2=0 */
         dir = GPIO_PIN_RESET;
         ccr = 0U;
     }
@@ -219,6 +220,23 @@ void BSP_Motor_Init(void)
     enc.IC1Filter    = 6U;
     enc.IC2Filter    = 6U;
 
+    {
+        GPIO_InitTypeDef gpio = {0};
+
+        gpio.Mode  = GPIO_MODE_INPUT;
+        gpio.Pull  = GPIO_PULLUP;
+        gpio.Speed = GPIO_SPEED_FREQ_HIGH;
+
+        gpio.Pin = GPIO_PIN_0 | GPIO_PIN_1 | GPIO_PIN_8 | GPIO_PIN_9;
+        HAL_GPIO_Init(GPIOA, &gpio);
+
+        gpio.Pin = GPIO_PIN_4 | GPIO_PIN_5;
+        HAL_GPIO_Init(GPIOB, &gpio);
+
+        gpio.Pin = GPIO_PIN_6 | GPIO_PIN_7;
+        HAL_GPIO_Init(GPIOC, &gpio);
+    }
+
     for (i = 0U; i < (uint32_t)BSP_MOTOR_COUNT; i++)
     {
         s_last_cnt[i]  = 0U;
@@ -226,8 +244,8 @@ void BSP_Motor_Init(void)
         s_total_cnt[i] = 0;
         s_speed_rpm[i] = 0.0f;
         s_duty[i]      = 0.0f;
-        s_drive_inv[i] = 0U;
-        s_enc_inv[i]   = 0U;
+        s_drive_inv[i] = s_drive_inv_default[i];
+        s_enc_inv[i]   = s_enc_inv_default[i];
         s_state[i]     = (uint8_t)BSP_MOTOR_STATE_COAST;
 
         /* 重新配置为编码器模式并启动计数 */
@@ -235,7 +253,7 @@ void BSP_Motor_Init(void)
         __HAL_TIM_SET_COUNTER(s_hw[i].enc, 0U);
         (void)HAL_TIM_Encoder_Start(s_hw[i].enc, TIM_CHANNEL_ALL);
 
-        /* 启动 PWM，初始占空比 0、方向 0（惰行） */
+        /* 启动 PWM，初始占空比 0、方向 0（停止） */
         (void)HAL_TIM_PWM_Start(s_hw[i].pwm, s_hw[i].pwm_channel);
         __HAL_TIM_SET_COMPARE(s_hw[i].pwm, s_hw[i].pwm_channel, 0U);
         HAL_GPIO_WritePin(s_hw[i].dir_port, s_hw[i].dir_pin, GPIO_PIN_RESET);
@@ -248,13 +266,10 @@ void BSP_Motor_Init(void)
 
     s_battery_divider = BSP_MOTOR_BATTERY_DIVIDER;
     s_vbat            = BSP_MOTOR_NOMINAL_BATTERY;
-    s_enabled         = 0U;
+    s_enabled         = 1U;
 
     bsp_motor_timebase_init();
     bsp_motor_adc_init();
-
-    /* STBY 拉高，占空比为 0，上电后电机不会转动 */
-    BSP_Motor_SetEnable(true);
 
     s_last_cycles = DWT->CYCCNT;
     s_initialized = 1U;
@@ -333,14 +348,6 @@ void BSP_Motor_Update(void)
 
 void BSP_Motor_SetDuty(BSP_MotorId_t id, float duty)
 {
-    /* 本函数是"占空比直通"：duty 必须线性对应输出电压（-1.0~+1.0 = -100%~+100%）。
-     * MG310 的静摩擦死区补偿不要加在这里，因为那会把 duty 变成
-     * "0.55~1.0 的映射"，带来三个问题：
-     *   ① 零点不连续：duty=0 输出 0，duty=0.001 却输出 0.55，低速会抖动；
-     *   ② 速度环增益（斜率 0.45）与偏置（0.55）全变，PID 参数必须全部重整定；
-     *   ③ BSP_Motor_SetVoltage() 内部也走本函数，其返回值按未补偿的 duty 计算，
-     *      会与实际输出电压不符。
-     * 正确做法：在应用层对 PID 输出做"只抬升小输出"的前馈补偿，保持本函数线性。 */
     if (bsp_motor_is_valid(id) == false)
     {
         return;
@@ -422,20 +429,14 @@ float BSP_Motor_SetVoltage(BSP_MotorId_t id, float voltage)
 
 void BSP_Motor_Brake(BSP_MotorId_t id)
 {
-    const BSP_MotorHw_t *hw;
-
     if (bsp_motor_is_valid(id) == false)
     {
         return;
     }
 
-    hw = &s_hw[id];
     s_duty[id]  = 0.0f;
     s_state[id] = (uint8_t)BSP_MOTOR_STATE_BRAKE;
-
-    /* IN1=1，IN2=1：H 桥下管短路制动 */
-    HAL_GPIO_WritePin(hw->dir_port, hw->dir_pin, GPIO_PIN_SET);
-    __HAL_TIM_SET_COMPARE(hw->pwm, hw->pwm_channel, (uint32_t)hw->pwm->Init.Period);
+    bsp_motor_apply_output(id);
 }
 
 void BSP_Motor_Coast(BSP_MotorId_t id)
@@ -464,19 +465,12 @@ void BSP_Motor_SetEnable(bool enable)
 {
     uint32_t i;
 
-    for (i = 0U; i < 2U; i++)
-    {
-        HAL_GPIO_WritePin(s_stby_port[i], s_stby_pin[i],
-                          (enable == true) ? GPIO_PIN_SET : GPIO_PIN_RESET);
-    }
-
     s_enabled = (enable == true) ? 1U : 0U;
 
     for (i = 0U; i < (uint32_t)BSP_MOTOR_COUNT; i++)
     {
         if (enable == false)
         {
-            /* 待机前先清零输出，重新使能时不会突然转动 */
             s_duty[i]  = 0.0f;
             s_state[i] = (uint8_t)BSP_MOTOR_STATE_COAST;
             bsp_motor_apply_output((BSP_MotorId_t)i);

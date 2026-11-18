@@ -16,4 +16,6 @@ void Motor_Test(void);
 
 void PID_test(void);
 
-void Motor_Get_Speed(void);
+void Motor_Get_Speed(int id);
+
+void Mecanum(float x,float y,float turn);

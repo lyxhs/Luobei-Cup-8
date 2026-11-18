@@ -1,22 +1,21 @@
 /**
   ******************************************************************************
   * @file    bsp_motor.h
-  * @brief   MG310 直流减速电机 + TB6612FNG 驱动（BSP 层）
+  * @brief   MG310 直流减速电机 + AT8236 驱动（BSP 层）
   * @details 提供 4 路电机的 PWM 电压输出、AB 相编码器测速/里程读取、
   *          电池电压采样，不含任何控制算法。
   *
-  *          硬件映射（与 Luobei-Cup-8.ioc 一致，详见 bsp/motor_wiring.md）：
+  *          硬件映射（与 PCB1 v1.0 一致）：
   *
   *          | 电机 | PWM            | 方向 | 编码器 A | 编码器 B | 编码器定时器 |
   *          |------|----------------|------|----------|----------|--------------|
-  *          | M1   | PB3  TIM2_CH2  | PB12 | PA8  A1  | PA9  B1  | TIM1         |
-  *          | M2   | PA15 TIM2_CH1  | PB13 | PA1  A2  | PA0  B2  | TIM5         |
-  *          | M3   | PB10 TIM2_CH3  | PB14 | PB5  A3  | PB4  B3  | TIM3         |
-  *          | M4   | PB11 TIM2_CH4  | PB15 | PC6  A4  | PC7  B4  | TIM8         |
+  *          | M1   | PB3  TIM2_CH2  | PB15 | PA9  A1  | PA8  B1  | TIM1         |
+  *          | M2   | PA15 TIM2_CH1  | PB14 | PA1  A2  | PA0  B2  | TIM5         |
+  *          | M3   | PB10 TIM2_CH3  | PB13 | PB4  A3  | PB5  B3  | TIM3         |
+  *          | M4   | PB11 TIM2_CH4  | PB12 | PC7  A4  | PC6  B4  | TIM8         |
   *
-  *          TB6612 片 1（M1/M2）STBY -> PC0，片 2（M3/M4）STBY -> PC1。
-  *          每个 H 桥通道使用 2 根线：IN1 = 方向，IN2 = PWM；
-  *          TB6612 自身的 PWMA/PWMB 必须固定接 3.3 V（内部与方向逻辑相与）。
+  *          AT8236：IN1 = 方向，IN2 = PWM。IN1=1 时平均电压 (1-D)*Vbat，
+  *          IN1=0 时平均电压 -D*Vbat。PC0/PC1 是 BMI088 片选，不可占用。
   *
   *          使用顺序（应用层）：
   *            1. CubeMX 生成的 MX_TIMx_Init()/MX_ADC1_Init() 已在 main() 中调用；
@@ -40,10 +39,10 @@ extern "C" {
 
 /**
   * @brief 输出轴旋转一圈对应的编码器计数。
-  *        MG310P20 默认按 13 线 × 4 倍频 × 20 减速比 = 1040 计算。
-  *        实测标定方法见 bsp/motor_wiring.md 第 5 节，标定后修改此值。
+  *        PCB1 电机默认按 11 线 × 4 倍频 × 20 减速比 = 880 计算。
+  *        左右轮速比不一致时需逐轮标定。
   */
-#define BSP_MOTOR_COUNTS_PER_REV        (1040.0f)
+#define BSP_MOTOR_COUNTS_PER_REV        (880.0f)
 
 /** @brief 车轮直径，单位 mm，仅用于线速度/里程换算。 */
 #define BSP_MOTOR_WHEEL_DIAMETER_MM     (65.0f)
@@ -73,8 +72,14 @@ extern "C" {
 /** @brief 电池电压一阶低通系数（每次 BSP_Motor_Update() 生效），范围 (0, 1]。 */
 #define BSP_MOTOR_VBAT_FILTER_ALPHA     (0.10f)
 
-/** @brief 占空比死区，|duty| 小于该值时按惰行处理。 */
+/** @brief 占空比死区，|duty| 小于该值时停止输出。 */
 #define BSP_MOTOR_DUTY_DEADBAND         (0.001f)
+
+/** @brief AT8236 IN1=1 方向的最小驱动百分比。 */
+#define BSP_MOTOR_MIN_IN1_HIGH_PCT      (50.0f)
+
+/** @brief AT8236 IN1=0 方向的最小驱动百分比。 */
+#define BSP_MOTOR_MIN_IN1_LOW_PCT       (15.0f)
 
 /* ============================ 类型定义 ==================================== */
 
@@ -83,10 +88,10 @@ extern "C" {
   */
 typedef enum
 {
-    BSP_MOTOR_1 = 0,        /**< M1：PWM PB3 / TIM2_CH2，编码器 TIM1 */
-    BSP_MOTOR_2 = 1,        /**< M2：PWM PA15 / TIM2_CH1，编码器 TIM5 */
-    BSP_MOTOR_3 = 2,        /**< M3：PWM PB10 / TIM2_CH3，编码器 TIM3 */
-    BSP_MOTOR_4 = 3,        /**< M4：PWM PB11 / TIM2_CH4，编码器 TIM8 */
+    BSP_MOTOR_1 = 0,        /**< M1 左前：PWM PB3 / TIM2_CH2，方向 PB15，编码器 TIM1 */
+    BSP_MOTOR_2 = 1,        /**< M2 左后：PWM PA15 / TIM2_CH1，方向 PB14，编码器 TIM5 */
+    BSP_MOTOR_3 = 2,        /**< M3 右前：PWM PB10 / TIM2_CH3，方向 PB13，编码器 TIM3 */
+    BSP_MOTOR_4 = 3,        /**< M4 右后：PWM PB11 / TIM2_CH4，方向 PB12，编码器 TIM8 */
     BSP_MOTOR_COUNT = 4     /**< 电机数量 */
 } BSP_MotorId_t;
 
@@ -95,9 +100,9 @@ typedef enum
   */
 typedef enum
 {
-    BSP_MOTOR_STATE_COAST = 0,  /**< 惰行：H 桥上下管全关，电机自由滑行 */
-    BSP_MOTOR_STATE_RUN   = 1,  /**< 驱动：按占空比输出电压 */
-    BSP_MOTOR_STATE_BRAKE = 2   /**< 制动：H 桥下管短路，电机快速停止 */
+    BSP_MOTOR_STATE_COAST = 0,  /**< 停止：IN1=0，IN2=0 */
+    BSP_MOTOR_STATE_RUN   = 1,  /**< 驱动：按占空比输出 */
+    BSP_MOTOR_STATE_BRAKE = 2   /**< 制动：AT8236 与 COAST 同为 IN1=0/IN2=0 */
 } BSP_MotorState_t;
 
 /**
@@ -120,8 +125,7 @@ typedef struct
 /**
   * @brief  初始化电机驱动：配置 4 路定时器为编码器模式、启动 PWM 和 ADC+DMA。
   * @note   必须在 CubeMX 生成的 MX_GPIO_Init()/MX_TIMx_Init()/MX_ADC1_Init()
-  *         之后调用，且整套系统只调用一次。初始化后 TB6612 的 STBY 拉高，
-  *         但占空比为 0，电机处于惰行状态。
+  *         之后调用，且整套系统只调用一次。初始化后占空比为 0，电机停止。
   * @retval None
   */
 void BSP_Motor_Init(void);
@@ -155,36 +159,36 @@ void BSP_Motor_SetDuty(BSP_MotorId_t id, float duty);
 float BSP_Motor_SetVoltage(BSP_MotorId_t id, float voltage);
 
 /**
-  * @brief  单路短路制动（H 桥下管导通），电机快速停止。
+  * @brief  单路停止（AT8236：IN1=0，IN2=0）。
   * @param  id 电机编号
   * @retval None
   */
 void BSP_Motor_Brake(BSP_MotorId_t id);
 
 /**
-  * @brief  单路惰行停止（H 桥全关），电机自由滑行。
+  * @brief  单路停止（AT8236：IN1=0，IN2=0）。
   * @param  id 电机编号
   * @retval None
   */
 void BSP_Motor_Coast(BSP_MotorId_t id);
 
 /**
-  * @brief  四路全部惰行停止。
+  * @brief  四路全部停止。
   * @retval None
   */
 void BSP_Motor_StopAll(void);
 
 /**
-  * @brief  使能/关闭两片 TB6612 的 STBY。
-  * @param  enable true：正常工作；false：芯片待机，所有输出关闭
-  * @note   关闭时同时清零占空比，重新使能后需要重新下发输出。
+  * @brief  使能/关闭电机输出。
+  * @param  enable true：正常工作；false：清零占空比并停止
+  * @note   AT8236 没有 STBY，本函数只做软件使能。
   * @retval None
   */
 void BSP_Motor_SetEnable(bool enable);
 
 /**
-  * @brief  查询 TB6612 是否处于使能状态。
-  * @retval true 已使能；false 待机
+  * @brief  查询电机输出是否处于使能状态。
+  * @retval true 已使能；false 已关闭
   */
 bool BSP_Motor_IsEnabled(void);
 
