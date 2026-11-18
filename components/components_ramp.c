@@ -59,7 +59,7 @@ void VelRamp_Init(VelRamp_t *r, float acc_lin, float acc_ang)
     r->v.wz = 0.0f;
 }
 
-void VelRamp_Update(VelRamp_t *r, const ChassisVel_t *target, float dt, ChassisVel_t *out)
+void VelRamp_Update(VelRamp_t *r, const BodyVel_t *target, float dt, BodyVel_t *out)
 { 
     if (r == 0 || target == 0 || out == 0) return;
     if (dt <= 0.0f)
@@ -83,7 +83,7 @@ void VelRamp_Update(VelRamp_t *r, const ChassisVel_t *target, float dt, ChassisV
     *out = r->v;
 }
 
-void VelRamp_Reset(VelRamp_t *r, const ChassisVel_t *v)
+void VelRamp_Reset(VelRamp_t *r, const BodyVel_t *v)
 {
     if (r == 0) return;
     if (v == 0)

@@ -23,27 +23,16 @@
 #ifndef COMPONENTS_RAMP_H
 #define COMPONENTS_RAMP_H
 
-/* 车体速度类型 ChassisVel_t：
- *   优先使用 components_chassis.h（麦轮运动学模块）里的定义；
- *   如果该模块还没同步到本地/仓库，下面用一份等价定义兜底，
- *   保证本文件的斜坡功能可以独立编译、独立使用。
- *   两份定义字段完全一致（vx / vy / wz 三个 float），内存布局相同、
- *   ABI 兼容，将来 chassis 模块入库后无需改动调用方代码。
- *   （等 chassis 正式提交后，这段 fallback 自然失效，可以删掉。） */
-#if defined(__has_include)
-#  if __has_include("components_chassis.h")
-#    include "components_chassis.h"
-#    define RAMP_HAVE_CHASSIS_TYPES 1
-#  endif
-#endif
-
-#ifndef RAMP_HAVE_CHASSIS_TYPES
+/* 车体速度类型 BodyVel_t（本模块自带定义）：
+ *   字段与 components_mecanum 的 Mecanum_Inverse / Mecanum_InverseLimited
+ *   入参一一对应：vx=前进(m/s)、vy=左移(m/s)、wz=自转(rad/s,逆时针为正)。
+ *   调用时直接把 out 的三个字段传给 Mecanum_InverseLimited 即可，
+ *   两模块之间零代码依赖（components 层纪律），只约定这一套单位与方向。 */
 typedef struct {
     float vx;   /* m/s，向前为正 */
     float vy;   /* m/s，向左为正 */
     float wz;   /* rad/s，逆时针为正 */
-} ChassisVel_t;
-#endif
+} BodyVel_t;
 
 /* ---- 单值斜坡 ---- */
 typedef struct {
@@ -75,7 +64,7 @@ void  Ramp_Reset(Ramp_t *r, float value);
 typedef struct {
     float acc_lin;    /* 线加速度限制，太大会打滑 m/s² */
     float acc_ang;    /* 角加速度限制，太大原地转会甩尾/翻车 rad/s² */
-    ChassisVel_t v;   /* 当前输出速度 */
+    BodyVel_t v;   /* 当前输出速度 */
 } VelRamp_t;
 
 /**
@@ -93,9 +82,9 @@ void  VelRamp_Init(VelRamp_t *r, float acc_lin, float acc_ang);
  * @param out    输出受限后的车体速度（内部先读入 target，因此 out 与 target
  *               传同一变量也安全，如 VelRamp_Update(&r, &cmd, dt, &cmd)）
  */
-void  VelRamp_Update(VelRamp_t *r, const ChassisVel_t *target, float dt, ChassisVel_t *out);
+void  VelRamp_Update(VelRamp_t *r, const BodyVel_t *target, float dt, BodyVel_t *out);
 
 /** @brief 把当前输出同步到给定速度（急停用：VelRamp_Reset(&r, 0)） */
-void  VelRamp_Reset(VelRamp_t *r, const ChassisVel_t *v);
+void  VelRamp_Reset(VelRamp_t *r, const BodyVel_t *v);
 
 #endif //COMPONENTS_RAMP_H
