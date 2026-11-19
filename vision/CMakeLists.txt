@@ -9,5 +9,6 @@ include_directories(include)
 add_executable(rm_vision
     src/main.cpp
     src/digit_recognizer.cpp
-    src/light_board_recognizer.cpp)
+    src/light_board_recognizer.cpp
+    src/serial_sender.cpp)
 target_link_libraries(rm_vision ${OpenCV_LIBS})
