@@ -258,6 +258,7 @@ CMakeFiles/rm_vision.dir/src/main.cpp.o: \
  /usr/include/opencv4/opencv2/core/optim.hpp \
  /usr/include/opencv4/opencv2/core/ovx.hpp \
  /usr/include/opencv4/opencv2/core/cvdef.h \
+ /usr/include/opencv4/opencv2/videoio.hpp \
  /home/zephyr3185/Luobei-Cup-8/vision/include/digit_recognizer.h \
  /home/zephyr3185/Luobei-Cup-8/vision/include/light_board_recognizer.h \
  /home/zephyr3185/Luobei-Cup-8/vision/include/serial_sender.h
