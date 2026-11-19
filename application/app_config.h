@@ -51,7 +51,7 @@
  * 调参只改这里，不要再在代码里写死数字。 */
 #define CFG_PID_KP               0.004f
 #define CFG_PID_KI               0.0250f
-#define CFG_PID_KD               0.00005f /* 很小，可用；若要加大 Kd 必须先给反馈串 LPF（见第6节） */
+#define CFG_PID_KD               0.0005f /* 很小，可用；若要加大 Kd 必须先给反馈串 LPF（见第6节） */
 #define CFG_PID_INTEGRAL_MAX     0.7000f  /* I 项对输出的最大贡献，取 output_max 量级 */
 #define CFG_PID_OUTPUT_MAX       0.9500f  /* duty 限幅 */
 

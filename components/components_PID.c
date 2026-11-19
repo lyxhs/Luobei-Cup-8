@@ -59,11 +59,6 @@ float PID_Calc(float target, float measure, float dt,int id)
 
     /* ---- P为比例项，误差的主响应 ---- */
     float p = Motor_PID[id].kp * err;
-
-    /* ---- D为微分先行（对测量值差分，符号取负） ----
-     * d(err)/dt = d(target)/dt - d(measure)/dt，
-     * 用 -d(measure)/dt 等价于把 target 视为不突变，
-     * 目标阶跃时误差尖峰不再被 Kd 放大成输出尖峰。 */
     float d = 0.0f;
     if (Motor_PID[id].kd != 0.0f && dt > 0.0f)
     {
@@ -71,12 +66,6 @@ float PID_Calc(float target, float measure, float dt,int id)
     }
     Motor_PID[id].last_measure = measure;
     Motor_PID[id].last_err     = err;
-
-    /* ---- I：条件积分（抗饱和） ----
-     * 饱和判断必须用"含积分的输出"：只看P会漏判。
-     * 反例（本项目仿真实测到）：堵转时 err=100、Kp=0.008 → P=0.8 未顶格，
-     * 若按"P是否顶格"判断就会一直累加积分，放开瞬间 100%+ 超调。
-     * 规则：本拍输出已达限幅、且误差方向会继续把输出往外推 → 本拍不积分。 */
     float out_pre = p + Motor_PID[id].integral + d;
     bool  saturated = (out_pre >  Motor_PID[id].output_max && err > 0.0f) ||
                       (out_pre < -Motor_PID[id].output_max && err < 0.0f);
