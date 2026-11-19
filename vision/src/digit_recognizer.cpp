@@ -1,11 +1,11 @@
 /**
  * @file    digit_recognizer.cpp
  * @brief   8x8 点阵数字识别（找板子 + 切格子 + 模板匹配）
- * @version 0.5.0
+ * @version 0.6.0
  * @date    2026-11-19
  * @author  zephyr3185ovo
  *
- * 思路：
+ * 思路（大白话，四步）：
  *   1. 找「红色的板子」
  *   2. 把板子切成 8x8 个格子
  *   3. 每格中心红不红：红=亮=1，不红=灭=0，得到 8x8 图案
@@ -30,11 +30,7 @@ cv::Mat DigitRecognizer::preprocess(const cv::Mat &image) {
   return gray;
 }
 
-/**
- * @brief 把 8x8 图案和模板比对，返回最像的数字。
- */
 std::string DigitRecognizer::matchDigit(const std::vector<std::string> &pattern) {
-  // 模板库：数字 -> 8 行 8 列的 0/1 图案（1=亮）
   static const std::vector<std::pair<std::string, std::vector<std::string>>>
       kTemplates = {
           {"1", {"00011000", "00111000", "00011000", "00011000",
@@ -44,7 +40,6 @@ std::string DigitRecognizer::matchDigit(const std::vector<std::string> &pattern)
           {"3", {"00111100", "01100110", "00000110", "00111100",
                  "00000110", "00000110", "01100110", "00111100"}},
       };
-
   std::string best = "?";
   int bestDiff = 999;
   for (const auto &t : kTemplates) {
@@ -61,14 +56,14 @@ std::string DigitRecognizer::matchDigit(const std::vector<std::string> &pattern)
       best = t.first;
     }
   }
-  // 差异太大（>20 格）视为没匹配上
   if (bestDiff <= 20) {
     return best;
   }
   return "?";
 }
 
-std::vector<std::string> DigitRecognizer::recognize(const cv::Mat &image) {
+std::vector<std::string> DigitRecognizer::recognize(const cv::Mat &image,
+                                                    bool verbose) {
   std::vector<std::string> results;
   if (image.empty()) {
     return results;
@@ -92,7 +87,9 @@ std::vector<std::string> DigitRecognizer::recognize(const cv::Mat &image) {
   std::vector<std::vector<cv::Point>> blobs;
   cv::findContours(red, blobs, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
   if (blobs.empty()) {
-    std::cout << "[Digit] 没找到红色板子" << std::endl;
+    if (verbose) {
+      std::cout << "[Digit] 没找到红色板子" << std::endl;
+    }
     return results;
   }
   int bigIdx = 0;
@@ -106,7 +103,7 @@ std::vector<std::string> DigitRecognizer::recognize(const cv::Mat &image) {
   }
   const cv::Rect board = cv::boundingRect(blobs[bigIdx]);
 
-  // ===== 第 2 步 + 第 3 步：切成 8x8，每格看红不红 =====
+  // ===== 第 2/3 步：切成 8x8，每格看红不红 =====
   std::vector<std::string> pattern;
   for (int r = 0; r < 8; ++r) {
     std::string line;
@@ -122,7 +119,9 @@ std::vector<std::string> DigitRecognizer::recognize(const cv::Mat &image) {
       line += lit ? "1" : "0";
     }
     pattern.push_back(line);
-    std::cout << "  " << line << std::endl;
+    if (verbose) {
+      std::cout << "  " << line << std::endl;
+    }
   }
 
   // ===== 第 4 步：和模板比对 =====

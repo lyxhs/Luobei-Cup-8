@@ -1,7 +1,7 @@
 /**
  * @file    main.cpp
  * @brief   视觉识别入口：图片模式 / 摄像头模式，可选串口发送
- * @version 1.2.0
+ * @version 1.3.0
  * @date    2026-11-19
  * @author  zephyr3185ovo
  *
@@ -20,7 +20,7 @@
 #include "light_board_recognizer.h"
 #include "serial_sender.h"
 
-// 摄像头实时模式：循环读帧、识别颜色并打印（有串口则发送）
+// 摄像头实时模式：循环读帧，识别 颜色 + 数字（只在结果变化时打印）
 static void runCamera(SerialSender *serial) {
   cv::VideoCapture cap(0);
   if (!cap.isOpened()) {
@@ -29,6 +29,8 @@ static void runCamera(SerialSender *serial) {
   }
   std::cout << "摄像头已打开，按 Ctrl+C 退出" << std::endl;
   LightBoardRecognizer light;
+  DigitRecognizer digit;
+  std::string last_msg;  // 上一帧的结果，用来避免刷屏
   while (true) {
     cv::Mat frame;
     cap >> frame;
@@ -36,9 +38,18 @@ static void runCamera(SerialSender *serial) {
       break;
     }
     const std::string color = light.recognizeColor(frame);
-    std::cout << "颜色: " << color << std::endl;
+    const std::vector<std::string> digits = digit.recognize(frame, false);
+    const std::string digit_str = digits.empty() ? "?" : digits[0];
+    const std::string msg = "颜色: " + color + "  数字: " + digit_str;
+    if (msg != last_msg) {  // 只有结果变了才打印
+      std::cout << msg << std::endl;
+      last_msg = msg;
+    }
     if (serial != nullptr) {
       serial->sendColor(color);
+      for (const auto &d : digits) {
+        serial->sendDigit(d);
+      }
     }
   }
 }
@@ -73,14 +84,12 @@ int main(int argc, char **argv) {
     return 1;
   }
 
-  // 1. 灯牌颜色识别
   LightBoardRecognizer light;
   const std::string color = light.recognizeColor(image);
   std::cout << "灯牌颜色: " << color << std::endl;
 
-  // 2. 数字识别
   DigitRecognizer digit;
-  const std::vector<std::string> digits = digit.recognize(image);
+  const std::vector<std::string> digits = digit.recognize(image, true);
   std::cout << "数字识别: ";
   if (digits.empty()) {
     std::cout << "(没认出来)";
@@ -91,7 +100,6 @@ int main(int argc, char **argv) {
   }
   std::cout << std::endl;
 
-  // 3. 可选：串口发送
   if (sp != nullptr) {
     sp->sendColor(color);
     for (const auto &d : digits) {
