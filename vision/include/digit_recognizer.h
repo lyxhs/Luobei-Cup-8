@@ -1,13 +1,13 @@
 /**
  * @file    digit_recognizer.h
- * @brief   8x8 LED 点阵数字识别（网格检测 + 图案打印）
- * @version 0.3.0
+ * @brief   8x8 点阵数字识别（简单方法 + 模板匹配）
+ * @version 0.4.0
  * @date    2026-11-19
  * @author  zephyr3185ovo
  *
- * 说明：摄像头随车移动，需每帧实时处理。
- *   当前：霍夫圆检测 8x8 网格 + 打印 0/1 图案
- *   待完善：图案 -> 数字 的模板匹配
+ * 思路（大白话）：
+ *   1. 找红色板子 -> 切成 8x8 -> 每格看红不红，得到 0/1 图案
+ *   2. 拿图案和「数字模板」比，最像的那个就是数字
  */
 #ifndef DIGIT_RECOGNIZER_H_
 #define DIGIT_RECOGNIZER_H_
@@ -32,10 +32,15 @@ class DigitRecognizer {
  private:
   /**
    * @brief 预处理：彩图转灰度。
-   * @param image 输入图像。
-   * @return 灰度图像。
    */
   cv::Mat preprocess(const cv::Mat &image);
+
+  /**
+   * @brief 把 8x8 的 0/1 图案和数字模板比对。
+   * @param pattern 8 行字符串，每行 8 个 '0'/'1'。
+   * @return 匹配到的数字，匹配不上返回 "?"。
+   */
+  std::string matchDigit(const std::vector<std::string> &pattern);
 };
 
 #endif  // DIGIT_RECOGNIZER_H_

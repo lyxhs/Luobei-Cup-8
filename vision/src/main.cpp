@@ -1,7 +1,7 @@
 /**
  * @file    main.cpp
  * @brief   视觉识别入口：图片模式 / 摄像头模式，可选串口发送
- * @version 1.1.0
+ * @version 1.2.0
  * @date    2026-11-19
  * @author  zephyr3185ovo
  *
@@ -22,9 +22,9 @@
 
 // 摄像头实时模式：循环读帧、识别颜色并打印（有串口则发送）
 static void runCamera(SerialSender *serial) {
-  cv::VideoCapture cap(0);  // 0 = /dev/video0
+  cv::VideoCapture cap(0);
   if (!cap.isOpened()) {
-    std::cerr << "无法打开摄像头（/dev/video0）。请在 Windows 用 usbipd 透传摄像头。" << std::endl;
+    std::cerr << "无法打开摄像头（/dev/video0），请用 usbipd 透传摄像头" << std::endl;
     return;
   }
   std::cout << "摄像头已打开，按 Ctrl+C 退出" << std::endl;
@@ -72,14 +72,26 @@ int main(int argc, char **argv) {
     std::cerr << "读取图片失败: " << path << std::endl;
     return 1;
   }
+
+  // 1. 灯牌颜色识别
   LightBoardRecognizer light;
   const std::string color = light.recognizeColor(image);
   std::cout << "灯牌颜色: " << color << std::endl;
 
+  // 2. 数字识别
   DigitRecognizer digit;
   const std::vector<std::string> digits = digit.recognize(image);
-  std::cout << "数字识别: " << digits.size() << " 个" << std::endl;
+  std::cout << "数字识别: ";
+  if (digits.empty()) {
+    std::cout << "(没认出来)";
+  } else {
+    for (const auto &d : digits) {
+      std::cout << d;
+    }
+  }
+  std::cout << std::endl;
 
+  // 3. 可选：串口发送
   if (sp != nullptr) {
     sp->sendColor(color);
     for (const auto &d : digits) {
