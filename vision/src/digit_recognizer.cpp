@@ -1,7 +1,7 @@
 /**
  * @file    digit_recognizer.cpp
  * @brief   8x8 点阵数字识别（找板子 + 切格子 + 模板匹配）
- * @version 0.4.0
+ * @version 0.5.0
  * @date    2026-11-19
  * @author  zephyr3185ovo
  *
@@ -37,9 +37,12 @@ std::string DigitRecognizer::matchDigit(const std::vector<std::string> &pattern)
   // 模板库：数字 -> 8 行 8 列的 0/1 图案（1=亮）
   static const std::vector<std::pair<std::string, std::vector<std::string>>>
       kTemplates = {
+          {"1", {"00011000", "00111000", "00011000", "00011000",
+                 "00011000", "00011000", "00011000", "01111110"}},
           {"2", {"00111100", "01100110", "00001110", "00111100",
                  "00011100", "11111100", "11111110", "00111110"}},
-          // TODO: 0/1/3/4/5/6/7/8/9 的模板待补充
+          {"3", {"00111100", "01100110", "00000110", "00111100",
+                 "00000110", "00000110", "01100110", "00111100"}},
       };
 
   std::string best = "?";
