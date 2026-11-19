@@ -14,9 +14,8 @@
 #include <cstring>
 #include <iostream>
 
-namespace {
-// 把整数波特率转成 termios 的速度常量
-speed_t to_speed(int baudrate) {
+// 把整数波特率转成 termios 的速度常量（static：仅本文件可见，不用 namespace）
+static speed_t to_speed(int baudrate) {
   switch (baudrate) {
     case 9600:   return B9600;
     case 57600:  return B57600;
@@ -24,7 +23,6 @@ speed_t to_speed(int baudrate) {
     default:     return B115200;
   }
 }
-}  // namespace
 
 SerialSender::SerialSender() : fd_(-1) {}
 
