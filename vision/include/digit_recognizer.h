@@ -1,7 +1,7 @@
 /**
  * @file    digit_recognizer.h
  * @brief   8x8 LED 点阵数字识别（网格检测 + 图案打印）
- * @version 0.2.0
+ * @version 0.3.0
  * @date    2026-11-19
  * @author  zephyr3185ovo
  *
