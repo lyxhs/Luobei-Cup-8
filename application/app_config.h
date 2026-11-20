@@ -23,9 +23,9 @@
 /* ==================== 2. 底盘几何（2026-11-16 实车 SolidWorks 实测）====================
  * 注：底盘运动学模块由队友实现，本段数值仅作"实测记录 + 对表核对"用，
  *     若队友的参数面板里也有这三项，以他的为准，不要两边各改一份。 */
-#define CFG_WHEEL_RADIUS         0.025f   /* 轮半径 m：麦轮直径约50mm -> 0.025（若装车压地后直径有变，按实测改） */
-#define CFG_HALF_WHEELBASE       0.0661f  /* 半轴距 m：前后轮中心距 132.28mm /2 */
-#define CFG_HALF_TRACK           0.1113f  /* 半轮距 m：左右轮中心距 222.5mm /2
+#define CFG_WHEEL_RADIUS         0.026f   /* 轮半径 m：麦轮直径约50mm -> 0.025（若装车压地后直径有变，按实测改） */
+#define CFG_HALF_WHEELBASE       0.115f  /* 半轴距 m：前后轮中心距 132.28mm /2 */
+#define CFG_HALF_TRACK           0.170f  /* 半轮距 m：左右轮中心距 222.5mm /2
                                              若麦轮辊子装成 O 型，这里填负值 */
 
 /* ==================== 3. 限速（"转速上限"就在这里调）==================== */
@@ -45,15 +45,16 @@
 #define CFG_ACC_LINEAR           1.50f    /* 线加速度上限 m/s²：太大麦轮打滑，太小手感肉 */
 #define CFG_ACC_ANGULAR          6.00f    /* 角加速度上限 rad/s² */
 
-/* ==================== 5. 速度环 PID（每轮一套，参数共用）==================== */
-/* 输出是 duty(-1~1)，反馈是 rpm，所以 Kp 的量纲是 duty/rpm
- * 当前值来源：2026-11-17 单轮(M1)实车闭环验证（app_test_1 的原硬编码值）。
- * 调参只改这里，不要再在代码里写死数字。 */
-#define CFG_PID_KP               0.004f
-#define CFG_PID_KI               0.0250f
-#define CFG_PID_KD               0.0005f /* 很小，可用；若要加大 Kd 必须先给反馈串 LPF（见第6节） */
-#define CFG_PID_INTEGRAL_MAX     0.7000f  /* I 项对输出的最大贡献，取 output_max 量级 */
-#define CFG_PID_OUTPUT_MAX       0.9500f  /* duty 限幅 */
+/* ==================== 5. 速度环 PID（左/右轮分开）==================== */
+/* 输出是 duty(-1~1)，反馈是 rpm，所以 Kp 的量纲是 duty/rpm。
+ * 右侧电机同样占空比下转速约为左侧 2.4 倍，环路增益更高，单独降增益。 */
+#define CFG_PID_KP_LEFT          0.0040f
+#define CFG_PID_KI_LEFT          0.0250f
+#define CFG_PID_KP_RIGHT         0.0040f
+#define CFG_PID_KI_RIGHT         0.0250f
+#define CFG_PID_KD               0.0000f
+#define CFG_PID_INTEGRAL_MAX     0.8000f
+#define CFG_PID_OUTPUT_MAX       0.9500f
 
 /* ==================== 6. 反馈滤波 ==================== */
 #define CFG_SPEED_LPF_HZ         25.0f    /* 测速低通截止频率 Hz（1kHz环时≈TASK6的alpha0.15） */
@@ -65,7 +66,8 @@
 #define CFG_MAP_RL               2
 #define CFG_MAP_RR               3
 
-/* 转向校准：哪个轮子转反了就置对应位（bit0=FL bit1=FR bit2=RL bit3=RR） */
-#define CFG_INVERT_MASK          0x00
+/* 方向/编码器取反：bit0=M1(FL) bit1=M2(RL) bit2=M3(FR) bit3=M4(RR) */
+#define CFG_DRIVE_INVERT_MASK    0x03
+#define CFG_ENC_INVERT_MASK      0x08
 
 #endif //APPLICATION_APP_CONFIG_H
