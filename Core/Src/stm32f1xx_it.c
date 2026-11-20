@@ -214,4 +214,15 @@ void DMA1_Channel1_IRQHandler(void)
 
 /* USER CODE BEGIN 1 */
 
+/* ---- USART1 中断入口（视觉串口接收用）----
+ * ioc 里 USART1 没勾 NVIC，CubeMX 不会生成这个 Handler；
+ * NVIC 由 bsp_vision_uart.c 的 VisionUart_Init() 手动开启。
+ * 注意：将来若在 CubeMX 里勾选了 USART1 全局中断，这里会和自动生成的
+ * Handler 重复定义，届时删掉本段即可。 */
+extern UART_HandleTypeDef huart1;
+void USART1_IRQHandler(void)
+{
+  HAL_UART_IRQHandler(&huart1);
+}
+
 /* USER CODE END 1 */
