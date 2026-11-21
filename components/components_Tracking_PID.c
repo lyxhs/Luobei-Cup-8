@@ -24,3 +24,7 @@ float Tracking_PID_Calc(float Target,float measure,float dt) {
     else if (output < -T_pid.output_max) {output = -T_pid.output_max;}
     return output;
 }
+
+void Tracking_PID_Reset(void) {
+    T_pid.integral = 0;
+}

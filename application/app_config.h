@@ -70,4 +70,10 @@
 #define CFG_DRIVE_INVERT_MASK    0x03
 #define CFG_ENC_INVERT_MASK      0x08
 
+/* ==================== 8. 行为状态机参数（app_task.c 用）====================
+ * 注：当前 app_test_1 跑的是四方向测试，本节在切回循迹/状态机链路时生效。 */
+#define CFG_LINE_VX              0.50f    /* 循迹前进速度 m/s */
+#define CFG_TURN_WZ              0.80f    /* 原地转弯角速度 rad/s（左转正/右转负） */
+#define CFG_TURN_TIMEOUT_S       2.00f    /* 转弯超时：超过则停车保护 */
+
 #endif //APPLICATION_APP_CONFIG_H
