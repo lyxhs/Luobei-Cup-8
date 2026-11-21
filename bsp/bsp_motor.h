@@ -76,10 +76,10 @@ extern "C" {
 #define BSP_MOTOR_DUTY_DEADBAND         (0.001f)
 
 /** @brief AT8236 IN1=1 方向的最小驱动百分比。 */
-#define BSP_MOTOR_MIN_IN1_HIGH_PCT      (50.0f)
+#define BSP_MOTOR_MIN_IN1_HIGH_PCT      (8.0f)
 
 /** @brief AT8236 IN1=0 方向的最小驱动百分比。 */
-#define BSP_MOTOR_MIN_IN1_LOW_PCT       (15.0f)
+#define BSP_MOTOR_MIN_IN1_LOW_PCT       (8.0f)
 
 /* ============================ 类型定义 ==================================== */
 
