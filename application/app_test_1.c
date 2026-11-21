@@ -14,6 +14,7 @@
 #include "components_Tracking_PID.h"
 #include "bsp_Grayscale.h"
 #include "bsp_vision_uart.h"
+#include "components_Task.h"      /* 循迹/转弯状态机（components 层，参数经 Task_Init 注入） */
 #include "components_ramp.h"      /* 目标速度限加速度（切回循迹链路时用） */
 #include "components_filter.h"    /* 转速反馈低通（Kd 非 0 的前提） */
 
@@ -84,8 +85,9 @@ void Motor_Init(void) {
         LPF_Init(&s_speed_lpf[i], CFG_SPEED_LPF_HZ, CFG_CTRL_HZ);
     }
 
-    Mecanum_Init(0.026f, 0.0575f, 0.09f);   /* 几何以队友实车实测为准 */
+    Mecanum_Init(0.026f, 0.0575f, 0.09f);   /* 几何以实车实测为准 */
     Tracking_PID_Init(0.08f, 0.01f);        /* 切回循迹链路时直接可用 */
+    Task_Init(CFG_LINE_VX, CFG_TURN_WZ, CFG_TURN_TIMEOUT_S);  /* 状态机参数注入 */
     VelRamp_Init(&s_vel_ramp, CFG_ACC_LINEAR, CFG_ACC_ANGULAR);
     VisionUart_Init();
 }
@@ -98,4 +100,43 @@ void Motor_Test(void) {
         Motor_Init();   /* 换方向时重置 PID 状态，防止旧积分/微分串方向 */
     }
     PID_test();
+}
+
+/* ==== 转向以及曲线循迹的状态机 ==== */
+static TaskGrayState_t Gray_Map(int bsp_choice) {
+    switch (bsp_choice) {
+    case Gray_Straight:  return TaskGray_Straight;
+    case Gray_TurnLeft:  return TaskGray_TurnLeft;
+    case Gray_TurnRight: return TaskGray_TurnRight;
+    default:             return TaskGray_Lost;
+    }
+}
+
+void Task_test(void) {
+    BSP_Motor_Update();
+    for (int i = 0; i < 4; i++) {
+        Motor_Get_Speed(i);
+    }
+    Vision_Color = Vision_GetColor();
+    Vision_Digit = Vision_GetDigit();
+
+    /* 感知 -> 行为状态机 -> 斜坡限加速度 -> 麦轮逆解限幅 -> 轮速 PID */
+    BodyVel_t target = Task_Update(CFG_CTRL_DT,
+                                   Gray_Map(BSP_Gray_Choice()),
+                                   BSP_Gray_Weight(Gray_Straight));
+    BodyVel_t cmd;
+    VelRamp_Update(&s_vel_ramp, &target, CFG_CTRL_DT, &cmd);
+    Mecanum_InverseLimited(cmd.vx, cmd.vy, cmd.wz, CFG_WHEEL_MAX_RPM, wheel_rpm);
+
+    for (int i = 0; i < 4; i++) {
+        float spd = LPF_Update(&s_speed_lpf[i], Motor_Speed[i]);
+        float out = PID_Calc(wheel_rpm[i], spd, CFG_CTRL_DT, i);
+
+        /* 输出方向保护：目标为正时不输出负占空比（反之亦然） */
+        if (wheel_rpm[i] > 0.0f && out < 0.0f) out = 0.0f;
+        if (wheel_rpm[i] < 0.0f && out > 0.0f) out = 0.0f;
+
+        Output[i] = out;
+        BSP_Motor_SetDuty(i, out);
+    }
 }
