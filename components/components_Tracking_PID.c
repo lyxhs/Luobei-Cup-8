@@ -3,15 +3,20 @@
 //
 
 #include "components_Tracking_PID.h"
+#include "stdlib.h"
 
 Tracking_PID T_pid;
+
+int count = 0;
+int now_toward = 0;
+int max_err = 0;
 
 void Tracking_PID_Init(float kp,float ki) {
     T_pid.kp = kp;
     T_pid.ki = ki;
     T_pid.integral = 0;
-    T_pid.output_max = 0.5;
-    T_pid.integral_max = 0.3;
+    T_pid.output_max = 0.5f;
+    T_pid.integral_max = 0.3f;
 }
 
 float Tracking_PID_Calc(float Target,float measure,float dt) {

@@ -12,6 +12,8 @@ typedef struct {
     float integral;
 }Tracking_PID;
 
+extern int now_toward;
+
 #endif //LUOBEI_CUP_8_COMPONENTS_TRACKING_PID_H
 
 

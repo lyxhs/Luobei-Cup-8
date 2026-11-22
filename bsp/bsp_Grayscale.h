@@ -18,3 +18,4 @@ void BSP_Gray_Init(void);
 void BSP_Gray_ReadMask(void);
 int BSP_Gray_Choice(void);
 float BSP_Gray_Weight(int state);
+void clear(void);

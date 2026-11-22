@@ -26,10 +26,11 @@ typedef enum {
  * @brief  注入行为参数并复位到 LINE_FOLLOW
  * @param  line_vx        循迹前进速度 m/s
  * @param  turn_wz        原地转弯角速度 rad/s（左转 +、右转 -）
- * @param  turn_timeout_s 转弯超时秒数
+ * @param  turn_time_s    正常转弯时长秒（约90°，到时自动回到循迹）
+ * @param  turn_timeout_s 转弯安全超时秒数（超过则停车保护）
  * @note   循迹 PID 参数由调用方另行 Tracking_PID_Init() 注入
  */
-void Task_Init(float line_vx, float turn_wz, float turn_timeout_s);
+void Task_Init(float line_vx, float turn_wz, float turn_time_s, float turn_timeout_s);
 
 /**
  * @brief  状态机推进一拍

@@ -32,8 +32,8 @@
 /* 整车限速：上层指令超过它会被裁剪（保护机械、方便新手操作）
  * 上限受单轮能力约束：350rpm x 2*pi*0.025/60 ≈ 0.92m/s，平移时每轮至少承担 |vx|
  * （斜移 vx+vy 会更大），故整车限速取 0.80 留余量 */
-#define CFG_MAX_LINEAR_MPS       0.80f    /* 最大平移速度 m/s */
-#define CFG_MAX_ANGULAR_RPS      4.00f    /* 最大自转角速度 rad/s
+#define CFG_MAX_LINEAR_MPS       0.10f    /* 最大平移速度 m/s */
+#define CFG_MAX_ANGULAR_RPS      3.00f    /* 最大自转角速度 rad/s
                                              自转轮速 = (lx+ly)*wz = 0.177*4 ≈ 0.71m/s < 0.92，安全 */
 
 /* 单轮转速上限：逆解出来的轮速超过它时按比例整体缩放（不会跑偏） */
@@ -72,8 +72,9 @@
 
 /* ==================== 8. 行为状态机参数（app_task.c 用）====================
  * 注：当前 app_test_1 跑的是四方向测试，本节在切回循迹/状态机链路时生效。 */
-#define CFG_LINE_VX              0.50f    /* 循迹前进速度 m/s */
-#define CFG_TURN_WZ              0.80f    /* 原地转弯角速度 rad/s（左转正/右转负） */
-#define CFG_TURN_TIMEOUT_S       2.00f    /* 转弯超时：超过则停车保护 */
+#define CFG_LINE_VX              0.17f    /* 循迹前进速度 m/s */
+#define CFG_TURN_WZ              1.4f    /* 原地转弯角速度 rad/s（左转正/右转负） */
+#define CFG_TURN_TIME_S          1.10f    /* 正常转弯时长：约90°，到时自动回循迹 */
+#define CFG_TURN_TIMEOUT_S       1.60f    /* 转弯超时：超过则停车保护 */
 
 #endif //APPLICATION_APP_CONFIG_H

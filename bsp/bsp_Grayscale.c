@@ -7,6 +7,7 @@
 
 int Gray_Check[5];
 float Weight[5];
+volatile int record = 0;
 
 
 static GPIO_TypeDef * const s_port[5] =
@@ -38,13 +39,15 @@ void BSP_Gray_ReadMask(void) {
 
 int BSP_Gray_Choice(void) {
     BSP_Gray_ReadMask();
-    if (Gray_Check[0]&&Gray_Check[1]&&Gray_Check[2]&&!Gray_Check[3]&&!Gray_Check[4]) {
+    if ((Gray_Check[0]&&Gray_Check[1]&&Gray_Check[2]&&!Gray_Check[3]&&!Gray_Check[4]) ||
+        (Gray_Check[0]&&Gray_Check[1]&&Gray_Check[2]&&Gray_Check[3]&&!Gray_Check[4])) {
         return Gray_TurnRight;
-    }else if (!Gray_Check[0]&&!Gray_Check[1]&&Gray_Check[2]&&Gray_Check[3]&&Gray_Check[4]) {
-        return Gray_TurnLeft;
-    }else {
-        return Gray_Straight;
     }
+    if ((!Gray_Check[0]&&!Gray_Check[1]&&Gray_Check[2]&&Gray_Check[3]&&Gray_Check[4]) ||
+        (!Gray_Check[0]&&Gray_Check[1]&&Gray_Check[2]&&Gray_Check[3]&&Gray_Check[4])) {
+        return Gray_TurnLeft;
+    }
+    return Gray_Straight;
 }
 
 float BSP_Gray_Weight(int state) {
@@ -63,4 +66,7 @@ float BSP_Gray_Weight(int state) {
     }else {
         return 0;
     }
+}
+
+void clear(void) {
 }

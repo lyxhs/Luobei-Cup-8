@@ -92,8 +92,8 @@ void Motor_Init(void) {
     }
 
     Mecanum_Init(0.026f, 0.0575f, 0.09f);   /* 几何以实车实测为准 */
-    Tracking_PID_Init(0.08f, 0.01f);        /* 切回循迹链路时直接可用 */
-    Task_Init(CFG_LINE_VX, CFG_TURN_WZ, CFG_TURN_TIMEOUT_S);  /* 状态机参数注入 */
+    Tracking_PID_Init(0.135f, 0.008f);        /* 切回循迹链路时直接可用 */
+    Task_Init(CFG_LINE_VX, CFG_TURN_WZ, CFG_TURN_TIME_S, CFG_TURN_TIMEOUT_S);  /* 状态机参数注入 */
     VelRamp_Init(&s_vel_ramp, CFG_ACC_LINEAR, CFG_ACC_ANGULAR);
     VisionUart_Init();
 }
