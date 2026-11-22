@@ -33,6 +33,12 @@ volatile int now = 0;
 volatile uint8_t Vision_Color = 0xFF;  /* 0x01红 0x02黄 0x03绿 0x00灭 0xFF未收到 */
 volatile uint8_t Vision_Digit = 0;     /* 1~9，0=未识别 */
 
+/* 灰度观测口 */
+volatile int Gray_Choice_Val = 0;      /* 1直 2右 3左 */
+volatile int Gray_Bits_Val = 0;        /* 1 =压黑线 */
+volatile float Gray_Weight_Val = 0.0f; /* 左偏为正/右偏为负 */
+volatile int Task_State_Val = 0;       /* 状态机状态：0循迹 1左转 2右转 3超时停车 */
+
 /* ---- 算法模块实例（components 层：参数全来自 app_config.h）---- */
 static VelRamp_t s_vel_ramp;                       /* 车体目标速度斜坡 */
 static LPF_t     s_speed_lpf[MECANUM_WHEEL_COUNT]; /* 每轮转速反馈低通 */
@@ -93,13 +99,7 @@ void Motor_Init(void) {
 }
 
 void Motor_Test(void) {
-    time++;
-    if (time > 100) {
-        now++;
-        time = 0;
-        Motor_Init();   /* 换方向时重置 PID 状态，防止旧积分/微分串方向 */
-    }
-    PID_test();
+    Task_test();
 }
 
 /* ==== 转向以及曲线循迹的状态机 ==== */
@@ -120,10 +120,19 @@ void Task_test(void) {
     Vision_Color = Vision_GetColor();
     Vision_Digit = Vision_GetDigit();
 
-    /* 感知 -> 行为状态机 -> 斜坡限加速度 -> 麦轮逆解限幅 -> 轮速 PID */
+
+    Gray_Choice_Val = BSP_Gray_Choice();
+    Gray_Bits_Val = 0;
+    for (int i = 0; i < 5; i++) {
+        if (Gray_Check[i]) {
+            Gray_Bits_Val |= (1 << i);
+        }
+    }
+    Gray_Weight_Val = BSP_Gray_Weight(Gray_Straight);
     BodyVel_t target = Task_Update(CFG_CTRL_DT,
-                                   Gray_Map(BSP_Gray_Choice()),
-                                   BSP_Gray_Weight(Gray_Straight));
+                                   Gray_Map(Gray_Choice_Val),
+                                   Gray_Weight_Val);
+    Task_State_Val = (int)Task_GetState();
     BodyVel_t cmd;
     VelRamp_Update(&s_vel_ramp, &target, CFG_CTRL_DT, &cmd);
     Mecanum_InverseLimited(cmd.vx, cmd.vy, cmd.wz, CFG_WHEEL_MAX_RPM, wheel_rpm);
