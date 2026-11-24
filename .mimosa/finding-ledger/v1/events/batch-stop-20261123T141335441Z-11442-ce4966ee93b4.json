@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "mimosa-finding-ledger-batch/v1",
+  "batchId": "stop-20261123T141335441Z-11442-ce4966ee93b4",
+  "runId": "20261123T141335441Z-11442-ce4966ee93b4",
+  "runStatus": "completed",
+  "coverage": {
+    "status": "complete",
+    "reasons": []
+  },
+  "source": {
+    "component": "zcode-hook",
+    "operationId": "Stop"
+  },
+  "revision": "6bd5917d5d90254f1d284844ce01e4d2266bff7c",
+  "diffHash": "74707b752bec21ba94aff98eaa32a8f57e060539751a92c44788a9e3adeb4c35",
+  "rulesVersion": "unavailable",
+  "sessionHash": "9b6ad0cfbdb2173e702cd6e1fe240e0c7f4ede16dd319ac1833d5cceb8dfc4c5",
+  "reportRef": ".mimosa/reports/task-review-sess_4138338c-ae72-4962-871c-91a63e0c902a-20261123T141335441Z-11442-ce4966ee93b4.json",
+  "events": [],
+  "observedFindingIds": [],
+  "verifiedFiles": [
+    {
+      "file": "bsp/bsp_Grayscale.h",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "bsp/bsp_Grayscale.c",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "components/components_Task.h",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "components/components_Task.c",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "application/Motion.c",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "application/app_config.h",
+      "direct": "complete",
+      "projectContext": "partial"
+    }
+  ],
+  "recordedAt": "2026-11-23T14:13:35.792Z"
+}

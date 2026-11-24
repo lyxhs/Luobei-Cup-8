@@ -70,11 +70,45 @@
 #define CFG_DRIVE_INVERT_MASK    0x03
 #define CFG_ENC_INVERT_MASK      0x08
 
-/* ==================== 8. 行为状态机参数（app_task.c 用）====================
- * 注：当前 app_test_1 跑的是四方向测试，本节在切回循迹/状态机链路时生效。 */
+/* ==================== 8. 行为状态机参数 ==================== */
 #define CFG_LINE_VX              0.17f    /* 循迹前进速度 m/s */
 #define CFG_TURN_WZ              1.4f    /* 原地转弯角速度 rad/s（左转正/右转负） */
 #define CFG_TURN_TIME_S          1.10f    /* 正常转弯时长：约90°，到时自动回循迹 */
 #define CFG_TURN_TIMEOUT_S       1.60f    /* 转弯超时：超过则停车保护 */
+
+//循迹PID参数
+#define CFG_Tracking_PID_KP      0.135f
+#define CFG_Tracking_PID_KI      0.008f
+
+/* ==================== 9. 圆（相切环）识别 ====================
+ * 直线和圆之间隔了一段过渡弧，所以进入圆要经过两次"分开"：
+ *     直线 --(第1次分开)--> 过渡弧 --(第2次分开)--> 圆
+ * "分开"的图案是"最右 + 中间同时压黑"（两条线之间是白的）。
+ * 判据就是数这个图案出现几次，中间和圆上只有一条线，不会出现。
+ */
+#define CFG_CIRCLE_ENTER_SPLITS  2      /* 进圈要连续检测到几次"分开" */
+#define CFG_CIRCLE_EXIT_SPLITS   2      /* 出圈要连续检测到几次"分开" */
+
+#define CFG_CIRCLE_MIN_LOOP_MS   800   /* 出口两次"分开"之间至少隔多久 ms */
+#define CFG_CIRCLE_MAX_LOOP_MS   10000  /* 一直没出圈时的兜底，避免一直压着转弯判断 */
+#define CFG_CIRCLE_ENTER_TIMEOUT_MS 5000 /* 第1次分开后多久没等到第2次，判假分开并恢复正常 */
+
+/* 调试开关：识别到进圈后原地停车多少 ms，用来确认进圈点是不是真的在圆入口。
+ * 确认完改成 0 就是正常跑。 */
+#define CFG_CIRCLE_DEBUG_STOP_MS 1000
+
+/* ==================== 10. 路线选择（任务阶段机）====================
+ * 流程：
+ *   上电 -> 选路区(Gray_All，5路全黑) -> 按 CFG_ROUTE 执行第一条路
+ *        -> 沿路走 -> 见到下一次标记再执行一段 -> 进圆检测
+ *        -> 圆跑完 -> 通用直角转弯判断接管
+ *
+ *   路线号      选路区动作        沿路后遇到下一次标记
+ *     1          右转 90°         直角边 -> 右转 90°
+ *     2          直行            中间3路压黑 -> 直行
+ *     3          左转 90°         （实车确定后自己改，见 components_Task.c 的 TODO）
+ */
+#define CFG_ROUTE            3    /* 本次跑哪条路：1 / 2 / 3 */
+#define CFG_ROUTE_CONFIRM_N  5    /* 标记确认拍数（10ms/拍），防止压线抖动误判 */
 
 #endif //APPLICATION_APP_CONFIG_H
