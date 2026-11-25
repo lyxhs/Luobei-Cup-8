@@ -1,5 +1,5 @@
 // digit_recognizer.h - 8x8 点阵数字识别
-// zephyr3185ovo  2026-11-19  v0.7.0
+// zephyr3185ovo  2026-11-25  v0.9.0
 #ifndef DIGIT_RECOGNIZER_H_
 #define DIGIT_RECOGNIZER_H_
 
@@ -18,6 +18,7 @@ class DigitRecognizer {
 
  private:
   cv::Mat preprocess(const cv::Mat &image);
+  std::vector<cv::Point2f> detectDots(const cv::Mat &image);
   std::string matchDigit(const std::vector<std::string> &pattern);
 };
 
