@@ -24,11 +24,11 @@ cv::Mat DigitRecognizer::preprocess(const cv::Mat &image) {
 std::string DigitRecognizer::matchDigit(const std::vector<std::string> &pattern) {
   static const std::vector<std::pair<std::string, std::vector<std::string>>> kTemplates = {
       {"1", {"00011000", "00111000", "00011000", "00011000",
-             "00011000", "00011000", "00011000", "01111110"}},
-      {"2", {"00111100", "01100110", "00001110", "00111100",
-             "00011100", "11111100", "11111110", "00111110"}},
-      {"3", {"00111100", "01100110", "00000110", "00111100",
-             "00000110", "00000110", "01100110", "00111100"}},
+             "00011000", "00011000", "01111110", "00000000"}},
+      {"2", {"00111100", "01100110", "00000110", "00001100",
+             "00011000", "00110000", "00111110", "00000000"}},
+      {"3", {"00111100", "01100000", "00000010", "00000110",
+             "00011100", "00000110", "00000110", "00111100"}},
   };
   std::string best = "?";
   int bestDiff = 999;
@@ -102,7 +102,8 @@ std::vector<std::string> DigitRecognizer::recognize(const cv::Mat &image,
         continue;
       }
       cv::Vec3b bgr = image.at<cv::Vec3b>(cy, cx);
-      line += (bgr[2] > 120 && bgr[2] > static_cast<int>(bgr[1]) + 40) ? "1" : "0";
+      const bool lit = (bgr[0] > 200) || (bgr[2] > 210 && bgr[1] < 100);
+      line += lit ? "1" : "0";
     }
     pattern.push_back(line);
     if (verbose) {
