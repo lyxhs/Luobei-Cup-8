@@ -1,10 +1,5 @@
-/**
- * @file    light_board_recognizer.h
- * @brief   灯牌颜色识别（红 / 黄 / 绿）
- * @version 1.0.0
- * @date    2026-11-19
- * @author  zephyr3185ovo
- */
+// light_board_recognizer.h - 灯牌颜色识别（红/黄/绿）
+// zephyr3185ovo  2026-11-19  v1.0.0
 #ifndef LIGHT_BOARD_RECOGNIZER_H_
 #define LIGHT_BOARD_RECOGNIZER_H_
 
@@ -18,11 +13,7 @@ class LightBoardRecognizer {
   LightBoardRecognizer();
   ~LightBoardRecognizer();
 
-  /**
-   * @brief 识别灯牌颜色。
-   * @param image 输入图像（BGR）。
-   * @return "RED" / "YELLOW" / "GREEN" / "NONE"
-   */
+  // 返回 "RED" / "YELLOW" / "GREEN" / "NONE"
   std::string recognizeColor(const cv::Mat &image);
 
  private:
