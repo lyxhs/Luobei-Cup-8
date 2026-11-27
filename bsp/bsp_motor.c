@@ -12,7 +12,6 @@
   *                     两个方向启动门槛不同，apply_output 内做最小占空比提升。
   *          编码器   ：TIM1/TIM5/TIM3/TIM8 正交编码器模式（TI12，4 倍频），
   *                     16 位计数器，读取增量后换算为转速。
-  *          电池电压 ：ADC1_IN12(PC2) + DMA 循环采样，用于电压->占空比换算。
   *
   * @note    本文件不修改 CubeMX 生成的任何文件；四路编码器定时器在
   *          BSP_Motor_Init() 中重新配置为编码器模式（CubeMX 生成的是
@@ -24,13 +23,8 @@
 #include "bsp_motor.h"
 #include "main.h"
 
-#include <stddef.h>
-
 /* Private define ------------------------------------------------------------*/
-#define BSP_MOTOR_ADC_SAMPLES       (8U)        /* ADC DMA 缓冲区长度 */
-#define BSP_MOTOR_PI                (3.14159265f)
 #define BSP_MOTOR_MIN_DT_S          (0.001f)    /* Update 最小间隔，防止除零 */
-#define BSP_MOTOR_MIN_PIN_VOLTAGE   (0.05f)     /* 采样脚电压下限，低于此值认为未接线 */
 
 /* Private variables ---------------------------------------------------------*/
 /* CubeMX 生成的外设句柄，定义在 Core/Src/main.c */
@@ -39,7 +33,6 @@ extern TIM_HandleTypeDef htim2;
 extern TIM_HandleTypeDef htim3;
 extern TIM_HandleTypeDef htim5;
 extern TIM_HandleTypeDef htim8;
-extern ADC_HandleTypeDef hadc1;
 
 /* Private types -------------------------------------------------------------*/
 /**
@@ -70,27 +63,18 @@ static const uint8_t s_enc_inv_default[BSP_MOTOR_COUNT]   = { 0U, 0U, 0U, 1U };
 
 /* 运行状态 */
 static uint16_t s_last_cnt[BSP_MOTOR_COUNT];    /* 上次读取的计数器值 */
-static int16_t  s_delta_cnt[BSP_MOTOR_COUNT];   /* 最近一次增量 */
-static int32_t  s_total_cnt[BSP_MOTOR_COUNT];   /* 累计计数 */
 static float    s_speed_rpm[BSP_MOTOR_COUNT];   /* 滤波后转速 */
 static float    s_duty[BSP_MOTOR_COUNT];        /* 当前占空比（已应用方向取反） */
 static uint8_t  s_drive_inv[BSP_MOTOR_COUNT];   /* 输出方向取反标志 */
 static uint8_t  s_enc_inv[BSP_MOTOR_COUNT];     /* 编码器方向取反标志 */
-static uint8_t  s_state[BSP_MOTOR_COUNT];       /* BSP_MotorState_t */
 
 static uint32_t s_last_cycles;                  /* 上次 Update 的 DWT 周期数 */
-static float    s_battery_divider;              /* 电池分压比 */
-static float    s_vbat;                         /* 滤波后的电池电压 */
-static uint8_t  s_enabled;                      /* 软件输出使能 */
 static uint8_t  s_initialized;                  /* 初始化标志 */
-static volatile uint16_t s_adc_buf[BSP_MOTOR_ADC_SAMPLES]; /* ADC DMA 目标缓冲区 */
 
 /* Private function prototypes -----------------------------------------------*/
 static bool     bsp_motor_is_valid(BSP_MotorId_t id);
 static void     bsp_motor_timebase_init(void);
-static void     bsp_motor_adc_init(void);
 static void     bsp_motor_apply_output(BSP_MotorId_t id);
-static void     bsp_motor_update_battery(void);
 
 /* Private functions ---------------------------------------------------------*/
 
@@ -115,17 +99,6 @@ static void bsp_motor_timebase_init(void)
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
     DWT->CYCCNT = 0U;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-}
-
-/**
-  * @brief  启动 ADC1 + DMA 循环采样电池电压。
-  * @note   采样失败不阻塞电机驱动，此时电压换算回退到标称电池电压。
-  * @retval None
-  */
-static void bsp_motor_adc_init(void)
-{
-    (void)HAL_ADCEx_Calibration_Start(&hadc1);
-    (void)HAL_ADC_Start_DMA(&hadc1, (uint32_t *)(void *)s_adc_buf, BSP_MOTOR_ADC_SAMPLES);
 }
 
 /**
@@ -165,35 +138,6 @@ static void bsp_motor_apply_output(BSP_MotorId_t id)
 
     HAL_GPIO_WritePin(hw->dir_port, hw->dir_pin, dir);
     __HAL_TIM_SET_COMPARE(hw->pwm, hw->pwm_channel, ccr);
-}
-
-/**
-  * @brief  采样并滤波电池电压。
-  * @retval None
-  */
-static void bsp_motor_update_battery(void)
-{
-    uint32_t sum = 0U;
-    uint32_t i;
-    float    vpin;
-    float    vbat;
-
-    for (i = 0U; i < BSP_MOTOR_ADC_SAMPLES; i++)
-    {
-        sum += s_adc_buf[i];
-    }
-
-    vpin = ((float)sum / (float)BSP_MOTOR_ADC_SAMPLES)
-           * BSP_MOTOR_ADC_VREF / BSP_MOTOR_ADC_FULL_SCALE;
-    vbat = vpin * s_battery_divider;
-
-    /* 分压未接线时采样脚接近 0 V，回退到标称值，避免除零和异常输出 */
-    if (vpin < BSP_MOTOR_MIN_PIN_VOLTAGE)
-    {
-        vbat = BSP_MOTOR_NOMINAL_BATTERY;
-    }
-
-    s_vbat += BSP_MOTOR_VBAT_FILTER_ALPHA * (vbat - s_vbat);
 }
 
 /* Exported functions --------------------------------------------------------*/
@@ -240,13 +184,10 @@ void BSP_Motor_Init(void)
     for (i = 0U; i < (uint32_t)BSP_MOTOR_COUNT; i++)
     {
         s_last_cnt[i]  = 0U;
-        s_delta_cnt[i] = 0;
-        s_total_cnt[i] = 0;
         s_speed_rpm[i] = 0.0f;
         s_duty[i]      = 0.0f;
         s_drive_inv[i] = s_drive_inv_default[i];
         s_enc_inv[i]   = s_enc_inv_default[i];
-        s_state[i]     = (uint8_t)BSP_MOTOR_STATE_COAST;
 
         /* 重新配置为编码器模式并启动计数 */
         (void)HAL_TIM_Encoder_Init(s_hw[i].enc, &enc);
@@ -259,17 +200,7 @@ void BSP_Motor_Init(void)
         HAL_GPIO_WritePin(s_hw[i].dir_port, s_hw[i].dir_pin, GPIO_PIN_RESET);
     }
 
-    for (i = 0U; i < BSP_MOTOR_ADC_SAMPLES; i++)
-    {
-        s_adc_buf[i] = 0U;
-    }
-
-    s_battery_divider = BSP_MOTOR_BATTERY_DIVIDER;
-    s_vbat            = BSP_MOTOR_NOMINAL_BATTERY;
-    s_enabled         = 1U;
-
     bsp_motor_timebase_init();
-    bsp_motor_adc_init();
 
     s_last_cycles = DWT->CYCCNT;
     s_initialized = 1U;
@@ -327,9 +258,6 @@ void BSP_Motor_Update(void)
             delta = -32768;
         }
 
-        s_delta_cnt[i] = (int16_t)delta;
-        s_total_cnt[i] += delta;
-
         raw_rpm = ((float)delta * 60.0f) / (BSP_MOTOR_COUNTS_PER_REV * dt);
 
         if (BSP_MOTOR_SPEED_FILTER_TAU > 0.0f)
@@ -342,8 +270,6 @@ void BSP_Motor_Update(void)
             s_speed_rpm[i] = raw_rpm;
         }
     }
-
-    bsp_motor_update_battery();
 }
 
 void BSP_Motor_SetDuty(BSP_MotorId_t id, float duty)
@@ -371,124 +297,9 @@ void BSP_Motor_SetDuty(BSP_MotorId_t id, float duty)
         duty = -duty;
     }
 
-    s_duty[id]  = duty;
-    s_state[id] = ((duty > BSP_MOTOR_DUTY_DEADBAND) || (duty < -BSP_MOTOR_DUTY_DEADBAND))
-                  ? (uint8_t)BSP_MOTOR_STATE_RUN
-                  : (uint8_t)BSP_MOTOR_STATE_COAST;
+    s_duty[id] = duty;
 
     bsp_motor_apply_output(id);
-}
-
-float BSP_Motor_SetVoltage(BSP_MotorId_t id, float voltage)
-{
-    float vbat;
-    float duty;
-
-    if (bsp_motor_is_valid(id) == false)
-    {
-        return 0.0f;
-    }
-
-    if (voltage > BSP_MOTOR_MAX_VOLTAGE)
-    {
-        voltage = BSP_MOTOR_MAX_VOLTAGE;
-    }
-    else if (voltage < -BSP_MOTOR_MAX_VOLTAGE)
-    {
-        voltage = -BSP_MOTOR_MAX_VOLTAGE;
-    }
-    else
-    {
-        /* 保持原值 */
-    }
-
-    vbat = s_vbat;
-    if (vbat < 1.0f)
-    {
-        vbat = BSP_MOTOR_NOMINAL_BATTERY;
-    }
-
-    duty = voltage / vbat;
-    if (duty > 1.0f)
-    {
-        duty = 1.0f;
-    }
-    else if (duty < -1.0f)
-    {
-        duty = -1.0f;
-    }
-    else
-    {
-        /* 保持原值 */
-    }
-
-    BSP_Motor_SetDuty(id, duty);
-
-    return duty * vbat;
-}
-
-void BSP_Motor_Brake(BSP_MotorId_t id)
-{
-    if (bsp_motor_is_valid(id) == false)
-    {
-        return;
-    }
-
-    s_duty[id]  = 0.0f;
-    s_state[id] = (uint8_t)BSP_MOTOR_STATE_BRAKE;
-    bsp_motor_apply_output(id);
-}
-
-void BSP_Motor_Coast(BSP_MotorId_t id)
-{
-    if (bsp_motor_is_valid(id) == false)
-    {
-        return;
-    }
-
-    s_duty[id]  = 0.0f;
-    s_state[id] = (uint8_t)BSP_MOTOR_STATE_COAST;
-    bsp_motor_apply_output(id);
-}
-
-void BSP_Motor_StopAll(void)
-{
-    uint32_t i;
-
-    for (i = 0U; i < (uint32_t)BSP_MOTOR_COUNT; i++)
-    {
-        BSP_Motor_Coast((BSP_MotorId_t)i);
-    }
-}
-
-void BSP_Motor_SetEnable(bool enable)
-{
-    uint32_t i;
-
-    s_enabled = (enable == true) ? 1U : 0U;
-
-    for (i = 0U; i < (uint32_t)BSP_MOTOR_COUNT; i++)
-    {
-        if (enable == false)
-        {
-            s_duty[i]  = 0.0f;
-            s_state[i] = (uint8_t)BSP_MOTOR_STATE_COAST;
-            bsp_motor_apply_output((BSP_MotorId_t)i);
-        }
-        else if (s_state[i] == (uint8_t)BSP_MOTOR_STATE_BRAKE)
-        {
-            BSP_Motor_Brake((BSP_MotorId_t)i);
-        }
-        else
-        {
-            bsp_motor_apply_output((BSP_MotorId_t)i);
-        }
-    }
-}
-
-bool BSP_Motor_IsEnabled(void)
-{
-    return (s_enabled != 0U) ? true : false;
 }
 
 float BSP_Motor_GetSpeedRpm(BSP_MotorId_t id)
@@ -501,91 +312,6 @@ float BSP_Motor_GetSpeedRpm(BSP_MotorId_t id)
     return s_speed_rpm[id];
 }
 
-float BSP_Motor_GetSpeedMps(BSP_MotorId_t id)
-{
-    if (bsp_motor_is_valid(id) == false)
-    {
-        return 0.0f;
-    }
-
-    return (s_speed_rpm[id] / 60.0f) * BSP_MOTOR_PI
-           * (BSP_MOTOR_WHEEL_DIAMETER_MM / 1000.0f);
-}
-
-int16_t BSP_Motor_GetDeltaCounts(BSP_MotorId_t id)
-{
-    if (bsp_motor_is_valid(id) == false)
-    {
-        return 0;
-    }
-
-    return s_delta_cnt[id];
-}
-
-int32_t BSP_Motor_GetTotalCounts(BSP_MotorId_t id)
-{
-    if (bsp_motor_is_valid(id) == false)
-    {
-        return 0;
-    }
-
-    return s_total_cnt[id];
-}
-
-float BSP_Motor_GetDistanceMeters(BSP_MotorId_t id)
-{
-    if (bsp_motor_is_valid(id) == false)
-    {
-        return 0.0f;
-    }
-
-    return ((float)s_total_cnt[id] / BSP_MOTOR_COUNTS_PER_REV) * BSP_MOTOR_PI
-           * (BSP_MOTOR_WHEEL_DIAMETER_MM / 1000.0f);
-}
-
-void BSP_Motor_ResetDistance(BSP_MotorId_t id)
-{
-    if (bsp_motor_is_valid(id) == false)
-    {
-        return;
-    }
-
-    s_total_cnt[id] = 0;
-}
-
-float BSP_Motor_GetBatteryVoltage(void)
-{
-    if (s_vbat < 1.0f)
-    {
-        return BSP_MOTOR_NOMINAL_BATTERY;
-    }
-
-    return s_vbat;
-}
-
-void BSP_Motor_GetInfo(BSP_MotorId_t id, BSP_MotorInfo_t *info)
-{
-    if (info == NULL)
-    {
-        return;
-    }
-
-    if (bsp_motor_is_valid(id) == false)
-    {
-        *info = (BSP_MotorInfo_t){0};
-        return;
-    }
-
-    info->speed_rpm    = s_speed_rpm[id];
-    info->speed_mps    = BSP_Motor_GetSpeedMps(id);
-    info->delta_counts = s_delta_cnt[id];
-    info->total_counts = s_total_cnt[id];
-    info->distance_m   = BSP_Motor_GetDistanceMeters(id);
-    info->duty         = s_duty[id];
-    info->voltage      = s_duty[id] * s_vbat;
-    info->state        = (BSP_MotorState_t)s_state[id];
-}
-
 void BSP_Motor_SetDriveInvert(BSP_MotorId_t id, bool invert)
 {
     if (bsp_motor_is_valid(id) == false)
@@ -594,9 +320,6 @@ void BSP_Motor_SetDriveInvert(BSP_MotorId_t id, bool invert)
     }
 
     s_drive_inv[id] = (invert == true) ? 1U : 0U;
-
-    /* 立即按新方向重新输出当前占空比 */
-    bsp_motor_apply_output(id);
 }
 
 void BSP_Motor_SetEncoderInvert(BSP_MotorId_t id, bool invert)
@@ -607,12 +330,4 @@ void BSP_Motor_SetEncoderInvert(BSP_MotorId_t id, bool invert)
     }
 
     s_enc_inv[id] = (invert == true) ? 1U : 0U;
-}
-
-void BSP_Motor_SetBatteryDivider(float divider)
-{
-    if (divider > 0.0f)
-    {
-        s_battery_divider = divider;
-    }
 }

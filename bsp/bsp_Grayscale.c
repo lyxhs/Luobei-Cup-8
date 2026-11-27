@@ -6,12 +6,13 @@
 #include "main.h"
 
 int Gray_Check[5];
-float Weight[5];
-volatile int record = 0;
 static int s_turn_count = 0;
 
-static const float s_weight_circle_ls[5] = { 2.0f, 1.0f, 0.0f, -0.33f, -1.0f };
-static const float s_weight_circle[5]    = { 5.0f, 1.0f,  0.0f, -1.0f,   -1.0f };
+/* 正常循迹的加权表（下标：0=最右 … 4=最左） */
+static float Weight[5];
+
+static const float s_weight_circle_ls[5] = { 1.2f, 1.0f, 0.0f, -0.33f, -1.0f };
+static const float s_weight_circle[5]    = { 5.0f, 2.0f,  0.0f, -1.0f,   -1.0f };
 
 static GPIO_TypeDef * const s_port[5] =
 {
@@ -23,14 +24,15 @@ static const uint16_t s_pin[5] =
 };
 
 void BSP_Gray_Init(void) {
-    Weight[0] = 3.0f;
-    Weight[1] = 1.0f;
+    Weight[0] = 3.5f;
+    Weight[1] = 1.2f;
     Weight[2] = 0;
-    Weight[3] = -1.0f;
-    Weight[4] = -3.0f;
+    Weight[3] = -1.2f;
+    Weight[4] = -3.5f;
 }
 
-void BSP_Gray_ReadMask(void) {
+/* 读一次 5 路探头，刷新 Gray_Check；只给本文件内的分类函数用 */
+static void BSP_Gray_ReadMask(void) {
     for (int i=0;i<5;i++) {
         if (HAL_GPIO_ReadPin(s_port[i], s_pin[i]) == GPIO_PIN_SET) {
             Gray_Check[i] = 1;
@@ -56,18 +58,18 @@ int BSP_Gray_Choice(void) {
     return Gray_Straight;
 }
 
-/* 圆特征分类：只读本拍掩码（由 BSP_Gray_Choice / BSP_Gray_ReadMask 更新），
- * 自己不再读 GPIO，保证同一拍里两个函数看到的是同一份数据。
- * 判据只有一条：最右 + 中间同时压黑 = 切点。 */
+/* 圆特征分类：只读本拍掩码（由 BSP_Gray_Choice 刷新），
+ * 自己不再读 GPIO，保证同一拍里两个函数看到的是同一份数据。 */
 GrayCirclePattern_t BSP_Gray_CirclePattern(void) {
     if ((Gray_Check[0] && Gray_Check[2])||(Gray_Check[3]&&Gray_Check[0])) {
         return Gray_Circle_Tangent;
     }
     return Gray_Circle_None;
 }
+
 /* 中间 3 路（S1/S2/S3）压黑：2 号路末尾的分段标记 */
 int BSP_Gray_MidThree(void) {
-    if (Gray_Check[1] && Gray_Check[2] && Gray_Check[3]) {
+    if (Gray_Check[1] && Gray_Check[2] && Gray_Check[3]&&!Gray_Check[4]&&!Gray_Check[0]) {
         return 1;
     }
     return 0;
@@ -93,9 +95,6 @@ float BSP_Gray_Weight(GrayWeightMode_t mode) {
         return 0;
     }
     return w / (float)n;
-}
-
-void clear(void) {
 }
 
 void BSP_Gray_TurnCountAdd(void) {

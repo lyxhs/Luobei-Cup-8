@@ -72,7 +72,7 @@
 
 /* ==================== 8. 行为状态机参数 ==================== */
 #define CFG_LINE_VX              0.17f    /* 循迹前进速度 m/s */
-#define CFG_TURN_WZ              1.4f    /* 原地转弯角速度 rad/s（左转正/右转负） */
+#define CFG_TURN_WZ              1.45f    /* 原地转弯角速度 rad/s（左转正/右转负） */
 #define CFG_TURN_TIME_S          1.10f    /* 正常转弯时长：约90°，到时自动回循迹 */
 #define CFG_TURN_TIMEOUT_S       1.60f    /* 转弯超时：超过则停车保护 */
 
@@ -91,11 +91,11 @@
 
 #define CFG_CIRCLE_MIN_LOOP_MS   800   /* 出口两次"分开"之间至少隔多久 ms */
 #define CFG_CIRCLE_MAX_LOOP_MS   10000  /* 一直没出圈时的兜底，避免一直压着转弯判断 */
-#define CFG_CIRCLE_ENTER_TIMEOUT_MS 5000 /* 第1次分开后多久没等到第2次，判假分开并恢复正常 */
+#define CFG_CIRCLE_ENTER_TIMEOUT_MS 4000 /* 第1次分开后多久没等到第2次，判假分开并恢复正常 */
 
 /* 调试开关：识别到进圈后原地停车多少 ms，用来确认进圈点是不是真的在圆入口。
  * 确认完改成 0 就是正常跑。 */
-#define CFG_CIRCLE_DEBUG_STOP_MS 1000
+#define CFG_CIRCLE_DEBUG_STOP_MS 300
 
 /* ==================== 10. 路线选择（任务阶段机）====================
  * 流程：
@@ -108,7 +108,12 @@
  *     2          直行            中间3路压黑 -> 直行
  *     3          左转 90°         （实车确定后自己改，见 components_Task.c 的 TODO）
  */
-#define CFG_ROUTE            3    /* 本次跑哪条路：1 / 2 / 3 */
-#define CFG_ROUTE_CONFIRM_N  5    /* 标记确认拍数（10ms/拍），防止压线抖动误判 */
+#define CFG_ROUTE            2    /* 本次跑哪条路：1 / 2 / 3 */
+#define CFG_ROUTE_CONFIRM_N  3    /* 标记确认拍数（10ms/拍），防止压线抖动误判 */
+
+/* 出圈后再转完一个直角弯的巡航速度（提速）。
+ * 0 表示不提速，一直用 CFG_LINE_VX。注意提速会改变循迹手感，
+ * 幅度大时要回头看 CFG_Tracking_PID_KP / KI。 */
+#define CFG_FINISH_VX        0.4f
 
 #endif //APPLICATION_APP_CONFIG_H

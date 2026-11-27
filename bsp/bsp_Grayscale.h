@@ -7,9 +7,8 @@
 
 #include <stdint.h>
 
+/* 5 路探头的上一次读数（0=白 1=黑），下标 0=最右 … 4=最左 */
 extern int Gray_Check[5];
-extern float Weight[5];
-
 
 #define Gray_Straight     1
 #define Gray_TurnRight    2
@@ -18,7 +17,7 @@ extern float Weight[5];
 
 /* BSP_Gray_Weight 的加权模式 */
 typedef enum {
-    Gray_WeightMode_Straight = 0,  /* 正常循迹：用全局 Weight[] 表 */
+    Gray_WeightMode_Straight = 0,  /* 正常循迹：用内部 Weight[] 表 */
     Gray_WeightMode_CircleLS = 1,  /* 第一次"分开"之后、过渡弧上：软表，不猛拉 */
     Gray_WeightMode_Circle   = 2   /* 真正在圆上：右侧强拉、忽略最左探头 */
 } GrayWeightMode_t;
@@ -37,15 +36,12 @@ typedef enum {
 } GrayCirclePattern_t;
 
 void BSP_Gray_Init(void);
-void BSP_Gray_ReadMask(void);
 int  BSP_Gray_Choice(void);
 float BSP_Gray_Weight(GrayWeightMode_t mode);
 GrayCirclePattern_t BSP_Gray_CirclePattern(void);
 
 /* 中间 3 路（S1/S2/S3）压黑：2 号路末尾的分段标记 */
 int BSP_Gray_MidThree(void);
-
-void clear(void);
 
 void BSP_Gray_TurnCountAdd(void);
 int  BSP_Gray_TurnCountGet(void);

@@ -40,7 +40,8 @@ typedef enum {
     TASK_PHASE_ROUTE_SELECT = 0,  /* 等 Gray_All，按 route 执行第一条路 */
     TASK_PHASE_ROUTE_RUN,         /* 沿选定路线走，等下一次转弯/直行标记 */
     TASK_PHASE_CIRCLE,            /* 只检测圆，直角转弯判断关闭 */
-    TASK_PHASE_FINISH             /* 圆跑完，交给通用直角转弯判断 */
+    TASK_PHASE_FINISH,             /* 圆跑完，交给通用直角转弯判断 */
+    TASK_PHASE_MIDTHREE
 } TaskPhase_t;
 
 /**
@@ -50,6 +51,7 @@ typedef enum {
 typedef struct {
     uint8_t route;      /* 路线号：1 = 右转，2 = 直行，3 = 左转 */
     uint8_t confirm_n;  /* 标记确认拍数（防抖），10ms/拍 */
+    float   finish_vx;  /* 出圈后再转完一个直角弯的巡航速度 m/s（0 = 不提速） */
 } TaskMissionCfg_t;
 
 /**
@@ -123,5 +125,7 @@ TaskPhase_t Task_GetPhase(void);
 
 /** @brief 状态机内部实际持有的路线号（观测用，0 表示阶段机未启用） */
 uint8_t Task_GetRoute(void);
+
+void set_Vx(float vx);
 
 #endif //COMPONENTS_COMPONENTS_TASK_H
