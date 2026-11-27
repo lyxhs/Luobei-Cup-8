@@ -14,6 +14,7 @@
 #include "components_Tracking_PID.h"
 #include "bsp_Grayscale.h"
 #include "bsp_vision_uart.h"
+#include "bsp_rc_link.h"          /* LoRa 遥控接收 */
 #include "components_Task.h"      /* 循迹/转弯状态机（components 层，参数经 Task_Init 注入） */
 #include "components_ramp.h"      /* 目标速度限加速度（切回循迹链路时用） */
 #include "components_filter.h"    /* 转速反馈低通（Kd 非 0 的前提） */
@@ -40,6 +41,10 @@ volatile int Circle_Cfg_Err = 0;           /* 1 = 圆参数注入失败（正常
 volatile int Task_Phase_Val = 0;           /* 任务阶段：0选路 1沿路 2圆 3跑完 */
 volatile int Mission_Cfg_Err = 0;          /* 1 = 路线参数注入失败（正常应为 0） */
 volatile int Route_Val = 0;                /* 状态机里实际生效的路线号（0=未启用） */
+
+/* 遥控观测口 */
+volatile int Rc_Alive_Val = 0;             /* 1 = 300ms 内收到过 LoRa 有效帧 */
+volatile int Rc_Mode_Val = 0;              /* 0待机 1自动 2手动 */
 
 /* ---- 算法模块实例（components 层：参数全来自 app_config.h）---- */
 static VelRamp_t s_vel_ramp;                       /* 车体目标速度斜坡 */
@@ -91,6 +96,7 @@ void Motor_Init(void) {
     Mission_Cfg_Err = (Task_MissionConfig(&s_mission_cfg) != 0) ? 1 : 0;
     VelRamp_Init(&s_vel_ramp, CFG_ACC_LINEAR, CFG_ACC_ANGULAR);
     VisionUart_Init();
+    BSP_Rc_Init();
     choose_way = 3;
 }
 
@@ -107,6 +113,44 @@ static TaskGrayState_t Gray_Map(int bsp_choice) {
         case Gray_ALL:   return TaskGray_All;
     default:             return TaskGray_Lost;
     }
+}
+
+/* 生效模式：
+ *   1) 遥控发过模式帧 → 以帧为准（遥控端以后绑定按键即自动生效）
+ *   2) 没发过模式帧 → 推摇杆即接管手动，回中保持 CFG_RC_TAKEBACK_MS 后回自动
+ *   3) 失联保持上次模式（手动失联由执行层强制停车），从未连过遥控默认自动 */
+static uint8_t Rc_EffectiveMode(RcLinkData_t rc) {
+    static uint8_t s_effective = RC_MODE_AUTO;
+    static uint8_t s_stick_manual = 0;
+    static uint32_t s_center_since = 0;
+    static uint8_t s_ever_alive = 0;
+
+    if (rc.alive != 0u) {
+        s_ever_alive = 1;
+        if (rc.mode_seen != 0u) {
+            s_effective = rc.mode;                    /* 模式帧优先 */
+        } else {
+            int32_t stick2 = (int32_t)rc.vx * rc.vx
+                           + (int32_t)rc.vy * rc.vy
+                           + (int32_t)rc.w  * rc.w;
+            int32_t th2 = (int32_t)CFG_RC_TAKEOVER_TH * CFG_RC_TAKEOVER_TH;
+            if (stick2 > th2) {
+                s_stick_manual = 1;                   /* 推杆接管 */
+                s_center_since = 0;
+            } else if (s_stick_manual != 0u) {
+                if (s_center_since == 0u) {
+                    s_center_since = HAL_GetTick();
+                }
+                if ((HAL_GetTick() - s_center_since) >= CFG_RC_TAKEBACK_MS) {
+                    s_stick_manual = 0;               /* 回中够久，交还自动循迹 */
+                    s_center_since = 0;
+                }
+            }
+            s_effective = s_stick_manual ? RC_MODE_MANUAL : RC_MODE_AUTO;
+        }
+    }
+    /* 失联：保持上次模式不动 */
+    return s_effective;
 }
 
 void Tracking_Motion(void) {
@@ -131,10 +175,34 @@ void Tracking_Motion(void) {
     /* 权重模式由状态机决定：圆上会换成忽略最左探头的那张表（切换有 1 拍延迟） */
     Gray_Weight_Val = BSP_Gray_Weight(Task_GetWeightMode());
     Gray_Turn_Count_Val = BSP_Gray_TurnCountGet();
-    BodyVel_t target = Task_Update(CFG_CTRL_DT,
-                                   Gray_Map(Gray_Choice_Val),
-                                   Gray_Weight_Val,
-                                   circle_pat);
+
+    /* 遥控链路：收帧 + 失联检测 */
+    BSP_Rc_Task();
+    RcLinkData_t rc = BSP_Rc_Get();
+    Rc_Alive_Val = (int)rc.alive;
+    Rc_Mode_Val = (int)rc.mode;
+    uint8_t rc_mode = Rc_EffectiveMode(rc);
+    static uint8_t s_prev_rc_mode = RC_MODE_AUTO;
+
+    BodyVel_t target = { 0.0f, 0.0f, 0.0f };
+    if (rc_mode == RC_MODE_AUTO) {
+        /* 自动：灰度循迹/圆/路线状态机（原有链路）。手动切回时复位，防残留转弯态 */
+        if (s_prev_rc_mode != RC_MODE_AUTO) {
+            Task_Init(CFG_LINE_VX, CFG_TURN_WZ, CFG_TURN_TIME_S, CFG_TURN_TIMEOUT_S);
+        }
+        target = Task_Update(CFG_CTRL_DT,
+                             Gray_Map(Gray_Choice_Val),
+                             Gray_Weight_Val,
+                             circle_pat);
+    } else if (rc_mode == RC_MODE_MANUAL && rc.alive != 0u) {
+        /* 手动：摇杆直接给目标，经同一套斜坡/逆解/PID 执行 */
+        target.vx = (float)rc.vx * CFG_RC_VX_MAX / (float)CFG_RC_STICK_MAX;
+        target.vy = (float)rc.vy * CFG_RC_VY_MAX / (float)CFG_RC_STICK_MAX;
+        target.wz = (float)rc.w  * CFG_RC_WZ_MAX / (float)CFG_RC_STICK_MAX;
+    }
+    /* 手动但失联 / 待机：target 保持全零（安全停车） */
+    s_prev_rc_mode = rc_mode;
+
     Task_State_Val = (int)Task_GetState();
     Task_Phase_Val = (int)Task_GetPhase();
     Route_Val = (int)Task_GetRoute();

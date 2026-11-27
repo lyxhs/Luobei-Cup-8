@@ -111,4 +111,16 @@
 #define CFG_ROUTE            3    /* 本次跑哪条路：1 / 2 / 3 */
 #define CFG_ROUTE_CONFIRM_N  5    /* 标记确认拍数（10ms/拍），防止压线抖动误判 */
 
+/* ==================== 11. 遥控（LoRa，bsp_rc_link）==================== */
+/* 遥控板 + LoRa 已由硬件组交付实测；车上只管收帧，协议固定 ±1000 满杆 */
+#define CFG_RC_STICK_MAX         1000     /* 摇杆满杆原始值 */
+#define CFG_RC_VX_MAX            0.50f    /* 手动模式满杆前进/后退速度 m/s */
+#define CFG_RC_VY_MAX            0.40f    /* 手动模式满杆左右横移速度 m/s */
+#define CFG_RC_WZ_MAX            1.50f    /* 手动模式满杆自转角速度 rad/s */
+/* 遥控端按键绑定还没做、发不出模式帧，所以用"推杆即接管"：
+ * 摇杆幅度超过阈值就切手动，回中保持一段时间自动回循迹。
+ * 以后遥控端绑定按键发了模式帧，模式帧自动优先生效。 */
+#define CFG_RC_TAKEOVER_TH       80       /* 推杆接管阈值（三轴合成幅度，量程±1000） */
+#define CFG_RC_TAKEBACK_MS       1000     /* 摇杆回中保持多久后自动回循迹 ms */
+
 #endif //APPLICATION_APP_CONFIG_H

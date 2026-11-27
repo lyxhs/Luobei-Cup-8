@@ -1,0 +1,139 @@
+//
+// Created by KoiAppler on 2026/11/27.
+//
+// 交接硬件组所建
+// LoRa 遥控接收链路（车端）实现，见 bsp_rc_link.h 顶部说明
+//
+
+#include "bsp_rc_link.h"
+#include "main.h"
+
+extern UART_HandleTypeDef huart2;   /* CubeMX 生成，引脚 PA2/PA3 → H4 座 */
+
+#define RC_FRAME_H0        0xAAu
+#define RC_FRAME_H1        0x55u
+#define RC_FRAME_MAX_DATA  16u     /* 与遥控端约定的 DATA 上限 */
+
+#define RC_CMD_STICK       0x01u
+#define RC_CMD_KEY         0x02u
+#define RC_CMD_MODE        0x03u
+#define RC_CMD_HEARTBEAT   0x10u
+
+#define RC_LOST_MS         300u    /* 超过该时间无有效帧 = 失联 */
+
+static RcLinkData_t s_rc;
+static uint8_t s_buf[RC_FRAME_MAX_DATA + 5u];  /* H0 H1 LEN CMD DATA CRC8 */
+static uint8_t s_idx = 0;
+static uint8_t s_need = 0;
+static uint32_t s_last_frame_ms = 0;           /* 最后一次收到有效帧的时刻 */
+
+/* CRC8：多项式 0x07，初值 0，覆盖 LEN+CMD+DATA */
+static uint8_t rc_crc8(const uint8_t *d, uint8_t n) {
+    uint8_t c = 0;
+    while (n--) {
+        c ^= *d++;
+        for (uint8_t i = 0; i < 8u; i++) {
+            c = (c & 0x80u) ? (uint8_t)((c << 1) ^ 0x07u) : (uint8_t)(c << 1);
+        }
+    }
+    return c;
+}
+
+/* 单帧处理：CRC 已通过，s_buf = H0 H1 LEN CMD DATA... CRC */
+static void on_frame(void) {
+    uint8_t len = s_buf[2];
+    uint8_t cmd = s_buf[3];
+    const uint8_t *d = &s_buf[4];
+
+    switch (cmd) {
+    case RC_CMD_STICK:
+        if (len >= 6) {
+            s_rc.vx = (int16_t)((uint16_t)d[0] | ((uint16_t)d[1] << 8));
+            s_rc.vy = (int16_t)((uint16_t)d[2] | ((uint16_t)d[3] << 8));
+            s_rc.w  = (int16_t)((uint16_t)d[4] | ((uint16_t)d[5] << 8));
+        }
+        break;
+    case RC_CMD_KEY:
+        if (len >= 1) {
+            s_rc.keys = d[0];
+        }
+        break;
+    case RC_CMD_MODE:
+        if (len >= 1 && d[0] <= RC_MODE_MANUAL) {
+            s_rc.mode = d[0];
+            s_rc.mode_seen = 1;
+        }
+        break;
+    case RC_CMD_HEARTBEAT:
+    default:
+        break;
+    }
+    s_rc.frames++;
+    s_rc.alive = 1;
+    s_last_frame_ms = HAL_GetTick();
+}
+
+/* 收字节状态机：找帧头 → 读 LEN → 收满整帧校验 CRC */
+static void feed(uint8_t b) {
+    if (s_idx == 0) {
+        if (b == RC_FRAME_H0) s_buf[s_idx++] = b;
+        return;
+    }
+    if (s_idx == 1) {
+        if (b == RC_FRAME_H1) s_buf[s_idx++] = b;
+        else s_idx = (b == RC_FRAME_H0) ? 1u : 0u;
+        return;
+    }
+    if (s_idx == 2) {
+        if (b > RC_FRAME_MAX_DATA) { s_idx = 0; return; }
+        s_buf[s_idx++] = b;
+        s_need = (uint8_t)(5u + b);   /* H0 H1 LEN CMD + DATA + CRC8 */
+        return;
+    }
+    s_buf[s_idx++] = b;
+    if (s_idx < s_need) return;
+
+    uint8_t len = s_buf[2];
+    if (rc_crc8(&s_buf[2], (uint8_t)(len + 2u)) == s_buf[s_need - 1u]) {
+        on_frame();
+    } else {
+        s_rc.crc_err++;
+    }
+    s_idx = 0;
+    s_need = 0;
+}
+
+void BSP_Rc_Init(void) {
+    /* CubeMX 默认 921600，LoRa 模块固定 115200，这里重配 */
+    huart2.Init.BaudRate = 115200;
+    (void)HAL_UART_Init(&huart2);
+
+    s_rc.vx = 0;
+    s_rc.vy = 0;
+    s_rc.w = 0;
+    s_rc.keys = 0;
+    s_rc.mode = RC_MODE_AUTO;
+    s_rc.mode_seen = 0;
+    s_rc.alive = 0;
+    s_rc.frames = 0;
+    s_rc.crc_err = 0;
+    s_idx = 0;
+    s_need = 0;
+    s_last_frame_ms = 0;
+}
+
+void BSP_Rc_Task(void) {
+    /* 轮询收字节，非阻塞 */
+    while (__HAL_UART_GET_FLAG(&huart2, UART_FLAG_RXNE) != RESET) {
+        feed((uint8_t)(huart2.Instance->DR & 0xFFu));
+    }
+
+    /* 失联检测：超时置 alive=0，执行层据此强制停车 */
+    if (s_rc.alive != 0u && (HAL_GetTick() - s_last_frame_ms) > RC_LOST_MS) {
+        s_rc.alive = 0;
+    }
+}
+
+RcLinkData_t BSP_Rc_Get(void) {
+    return s_rc;
+}
