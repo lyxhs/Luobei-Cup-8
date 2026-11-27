@@ -128,8 +128,6 @@ int Task_MissionConfig(const TaskMissionCfg_t *cfg) {
     return 0;
 }
 
-/* 切点上升沿检测。每拍都要调（包括原地转弯期间），
- * 这样转弯结束后的第一拍不会凭空产生一个假边沿。 */
 static int Circle_TangentEdge(GrayCirclePattern_t pat) {
     if (!s_circle_enabled) {
         return 0;
@@ -140,7 +138,6 @@ static int Circle_TangentEdge(GrayCirclePattern_t pat) {
     return rise;
 }
 
-/* 圆状态机，每拍推进一次；只在 LINE_FOLLOW 时调用 */
 static void Task_Circle_Tick(float dt, int tangent_edge) {
     if (!s_circle_enabled) {
         return;
@@ -149,9 +146,6 @@ static void Task_Circle_Tick(float dt, int tangent_edge) {
     switch (s_circle_state) {
 
     case CIRCLE_ARMED:
-        /* 第一次"分开"就等于已经离开直线、拐到圆弧上了：
-         * 立刻切软权重表 + 压住直角转弯判断，否则圆弧会把车往右拽，
-         * 拽到 S1 也压黑就变成 S0+S1+S2，直接被当成直角弯。 */
         if (s_circle_splits > 0U) {
             s_circle_arm_ms += dt * 1000.0f;
             if (s_circle_arm_ms >= s_circle_cfg.enter_timeout_ms) {
@@ -161,7 +155,6 @@ static void Task_Circle_Tick(float dt, int tangent_edge) {
             }
         }
 
-        /* 直线 -> 过渡弧 -> 圆，要连续数到 enter_splits 次"分开"才真正上圆 */
         if (tangent_edge) {
             if (s_circle_splits == 0U) {
                 s_circle_arm_ms = 0.0f;
@@ -236,14 +229,14 @@ static int Task_TurnLogicEnabled(void) {
 }
 
 static void Task_StartTurnEx(int left, float wz, float time_s) {
-    float margin = s_turn_to_def - s_turn_time_def;   /* 默认余量，通常 0.5s */
+    float margin = s_turn_to_def - s_turn_time_def;
 
     s_turn_wz   = (wz > 0.0f)     ? wz     : s_turn_wz_def;
     s_turn_time = (time_s > 0.0f) ? time_s : s_turn_time_def;
 
     s_turn_timeout = s_turn_time + margin;
     if (s_turn_timeout <= s_turn_time) {
-        s_turn_timeout = s_turn_time + 0.5f;          /* 配置里余量给了 <=0，兜个底 */
+        s_turn_timeout = s_turn_time + 0.5f;
     }
 
     s_turn_confirm = 0U;
@@ -258,7 +251,6 @@ static void Task_StartTurn(int left) {
     Task_StartTurnEx(left, 0.0f, 0.0f);
 }
 
-/* 阶段机推进一拍：只在 LINE_FOLLOW 时调用 */
 static void Task_Phase_Tick(TaskGrayState_t gray) {
     if (!s_mission_enabled) {
         return;
@@ -324,7 +316,6 @@ static void Task_Phase_Tick(TaskGrayState_t gray) {
     case TASK_PHASE_CIRCLE:
         if (s_circle_state == CIRCLE_DONE) {
             s_phase = TASK_PHASE_FINISH;
-            /* 记下出圈时的转弯计数，FINISH 里等它涨一次（= 又转完一个弯）再提速 */
             s_boost_base = (uint16_t)BSP_Gray_TurnCountGet();
             s_boost_done = 0U;
             s_turn_confirm = 0U;
@@ -350,7 +341,6 @@ static void Task_Phase_Tick(TaskGrayState_t gray) {
             break;
 
     case TASK_PHASE_FINISH:
-        /* 出圈后先完成一个直角弯，再把前进速度换成巡航速度 finish_vx */
         if (!s_boost_done && BSP_Gray_TurnCountGet() > (int)s_boost_base) {
             s_boost_done = 1U;
             if (s_mission_cfg.finish_vx > 0.0f) {
@@ -364,7 +354,6 @@ static void Task_Phase_Tick(TaskGrayState_t gray) {
     }
 }
 
-/* 转弯一拍：原地自转并计时，到时回到循迹；超时则安全停车 */
 static BodyVel_t Task_TurnTick(float dt, float wz) {
     BodyVel_t out = { 0.0f, 0.0f, wz };
     s_turn_timer += dt;
@@ -376,7 +365,6 @@ static BodyVel_t Task_TurnTick(float dt, float wz) {
     return out;
 }
 
-/* 转弯结束后清循迹积分，防止旧积分让vy突跳 */
 static void Task_ExitTurn(void) {
     s_state = TASK_LINE_FOLLOW;
     s_turn_confirm = 0U;
@@ -390,22 +378,18 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
                       GrayCirclePattern_t circle_pattern) {
     BodyVel_t out = { 0.0f, 0.0f, 0.0f };
 
-    /* 边沿检测每拍都做（转弯期间也做），目的是让 prev 始终跟得上实际图案，
-     * 这样转弯结束后不会凭空产生假边沿。
-     * 但"计数"只在循迹时做 —— 原地旋转期间扫到的图案不算前进碰到分开点。 */
     int tangent_edge = Circle_TangentEdge(circle_pattern);
 
     if (s_state == TASK_LINE_FOLLOW) {
         if (Task_CirclePhaseActive()) {
             Task_Circle_Tick(dt, tangent_edge);
         }
-        Task_Phase_Tick(gray);      /* 可能启动一次转弯，或切到下一阶段 */
+        Task_Phase_Tick(gray);
     }
 
     switch (s_state) {
 
     case TASK_LINE_FOLLOW:
-        /* 调试：识别到切点后原地停车，out 保持 {0,0,0} */
         if (s_circle_state == CIRCLE_HOLD) {
             break;
         }
@@ -413,10 +397,9 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
         out.vx = s_line_vx;
         out.wz = Tracking_PID_Calc(0, gray_weight, dt)*6.3f;
 
-        /* 选路/沿路/圆阶段由阶段机自己管转向，通用直角判断关闭 */
         if (!Task_TurnLogicEnabled()) {
             s_turn_confirm = 0U;
-            s_turn_arm = 0U;    /* 回到通用判断时重新走"看到直线才武装"的流程 */
+            s_turn_arm = 0U;
             s_arm_count = 0U;
             break;
         }
@@ -471,7 +454,7 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
 
     case TASK_STOP:
     default:
-        break;   /* 全零锁定，复位后退出 */
+        break;
     }
 
     return out;
@@ -488,7 +471,6 @@ GrayWeightMode_t Task_GetWeightMode(void) {
     if (s_circle_state == CIRCLE_HOLD || s_circle_state == CIRCLE_RUN) {
         return Gray_WeightMode_Circle;
     }
-    /* 过了第一次"分开"、还在过渡弧上：用软表，别猛拉 */
     if (s_circle_state == CIRCLE_ARMED && s_circle_splits > 0U) {
         return Gray_WeightMode_CircleLS;
     }

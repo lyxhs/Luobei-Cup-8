@@ -1,12 +1,3 @@
-/**
-  ******************************************************************************
-  * @file    components_mecanum.c
-  * @brief   四轮麦克纳姆轮运动学解算实现
-  * @details
-  *   零 HAL 依赖，只做纯数学运算，方便在 PC 上单独验证。
-  ******************************************************************************
-  */
-
 #include "components_mecanum.h"
 
 #include <stddef.h>
@@ -90,7 +81,7 @@ static bool Mecanum_Inverse(float vx, float vy, float omega,
         return false;
     }
 
-    k           = s_geometry.half_wheelbase_m + s_geometry.half_track_m;
+    k = s_geometry.half_wheelbase_m + s_geometry.half_track_m;
     rpm_per_mps = 60.0f / (2.0f * MECANUM_PI * s_geometry.wheel_radius_m);
 
     wheel_rpm[MECANUM_WHEEL_FL] = (vx - vy - k * omega) * rpm_per_mps;
@@ -124,8 +115,6 @@ bool Mecanum_InverseLimited(float vx, float vy, float omega, float max_rpm,
             peak = magnitude;
         }
     }
-
-    /* 等比缩放，保持运动方向不变 */
     if (peak > max_rpm)
     {
         float scale = max_rpm / peak;

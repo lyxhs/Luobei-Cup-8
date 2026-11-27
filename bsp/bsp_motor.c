@@ -1,33 +1,9 @@
-/**
-  ******************************************************************************
-  * @file    bsp_motor.c
-  * @brief   MG310 直流减速电机 + AT8236 驱动实现（BSP 层）
-  * @details
-  *          PWM      ：TIM2 四通道，10 kHz（PSC=71，ARR=99），占空比 0~ARR。
-  *          方向     ：IN1 = 方向，IN2 = PWM。AT8236 真值表：
-  *                       IN1=1, IN2=D  -> 正转，平均电压 (1-D)*Vbat
-  *                       IN1=0, IN2=D  -> 反转，平均电压 -D*Vbat
-  *                       IN1=0, IN2=0  -> 停止
-  *                       IN1=1, IN2=0  -> 满速正转，不能用来停止
-  *                     两个方向启动门槛不同，apply_output 内做最小占空比提升。
-  *          编码器   ：TIM1/TIM5/TIM3/TIM8 正交编码器模式（TI12，4 倍频），
-  *                     16 位计数器，读取增量后换算为转速。
-  *
-  * @note    本文件不修改 CubeMX 生成的任何文件；四路编码器定时器在
-  *          BSP_Motor_Init() 中重新配置为编码器模式（CubeMX 生成的是
-  *          Input Capture 配置，不能直接计数）。
-  ******************************************************************************
-  */
-
-/* Includes ------------------------------------------------------------------*/
 #include "bsp_motor.h"
 #include "main.h"
 
 /* Private define ------------------------------------------------------------*/
 #define BSP_MOTOR_MIN_DT_S          (0.001f)    /* Update 最小间隔，防止除零 */
 
-/* Private variables ---------------------------------------------------------*/
-/* CubeMX 生成的外设句柄，定义在 Core/Src/main.c */
 extern TIM_HandleTypeDef htim1;
 extern TIM_HandleTypeDef htim2;
 extern TIM_HandleTypeDef htim3;
@@ -47,8 +23,6 @@ typedef struct
     TIM_HandleTypeDef *enc;         /**< 编码器定时器句柄 */
 } BSP_MotorHw_t;
 
-/* Private macro -------------------------------------------------------------*/
-/* 电机 M1~M4 的硬件映射，顺序必须与 BSP_MotorId_t 一致 */
 static const BSP_MotorHw_t s_hw[BSP_MOTOR_COUNT] =
 {
     { &htim2, TIM_CHANNEL_2, GPIOB, GPIO_PIN_15, &htim1 },  /* M1 */
@@ -221,7 +195,6 @@ void BSP_Motor_Update(void)
     now     = DWT->CYCCNT;
     elapsed = now - s_last_cycles;
 
-    /* 小于 1 ms 的重复调用直接忽略，避免测速结果被抖动放大 */
     if (elapsed < (SystemCoreClock / 1000U))
     {
         return;
@@ -240,7 +213,6 @@ void BSP_Motor_Update(void)
         int32_t  delta;
         float    raw_rpm;
 
-        /* 16 位计数器无符号相减再转有符号，计数器回绕时依然正确 */
         cnt   = (uint16_t)__HAL_TIM_GET_COUNTER(s_hw[i].enc);
         delta = (int32_t)(int16_t)(uint16_t)(cnt - s_last_cnt[i]);
         s_last_cnt[i] = cnt;
