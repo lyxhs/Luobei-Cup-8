@@ -40,7 +40,8 @@ typedef enum {
     TASK_PHASE_ROUTE_SELECT = 0,  /* 等 Gray_All，按 route 执行第一条路 */
     TASK_PHASE_ROUTE_RUN,         /* 沿选定路线走，等下一次转弯/直行标记 */
     TASK_PHASE_CIRCLE,            /* 只检测圆，直角转弯判断关闭 */
-    TASK_PHASE_FINISH             /* 圆跑完，交给通用直角转弯判断 */
+    TASK_PHASE_FINISH,             /* 圆跑完，交给通用直角转弯判断 */
+    TASK_PHASE_MIDTHREE
 } TaskPhase_t;
 
 /**
@@ -50,18 +51,9 @@ typedef enum {
 typedef struct {
     uint8_t route;      /* 路线号：1 = 右转，2 = 直行，3 = 左转 */
     uint8_t confirm_n;  /* 标记确认拍数（防抖），10ms/拍 */
+    float   finish_vx;  /* 出圈后再转完一个直角弯的巡航速度 m/s（0 = 不提速） */
 } TaskMissionCfg_t;
 
-/**
- * 圆（相切环）识别参数。
- * 具体数值由 application 层（app_config.h 第 9 节）注入，components 层不写死。
- * 不调用 Task_CircleConfig() 时，圆识别保持关闭，行为与原来完全一致。
- *
- * 场地模型：直线和圆之间隔了一段过渡弧，所以进入圆要经过两次"分开"：
- *     直线 --(第1次分开)--> 过渡弧 --(第2次分开)--> 圆
- * 出圈同理。判据就是数"分开"图案（右侧 + 中间同时压黑）出现的次数，
- * 不做入圈后确认、不做出口锁定。时间单位 ms。
- */
 typedef struct {
     uint16_t min_loop_ms;      /* 出圈两次"分开"之间的最短间隔，防止抖动误判 */
     uint16_t max_loop_ms;      /* 兜底：一直没出圈也别把所有逻辑卡在 RUN */
@@ -123,5 +115,7 @@ TaskPhase_t Task_GetPhase(void);
 
 /** @brief 状态机内部实际持有的路线号（观测用，0 表示阶段机未启用） */
 uint8_t Task_GetRoute(void);
+
+void set_Vx(float vx);
 
 #endif //COMPONENTS_COMPONENTS_TASK_H

@@ -62,17 +62,15 @@ static const TaskCircleCfg_t s_circle_cfg = {
     .exit_splits      = CFG_CIRCLE_EXIT_SPLITS,
 };
 
-/* ---- 路线（任务阶段机）参数，来自 app_config.h 第 10 节 ---- */
-static const TaskMissionCfg_t s_mission_cfg = {
+static TaskMissionCfg_t s_mission_cfg = {
     .route     = CFG_ROUTE,
     .confirm_n = CFG_ROUTE_CONFIRM_N,
+    .finish_vx = CFG_FINISH_VX,
 };
 
 void Motor_Get_Speed(int id) {
     Motor_Speed[id] = BSP_Motor_GetSpeedRpm(id);
 }
-
-
 
 void Motor_Init(void) {
     BSP_Motor_Init();
@@ -93,18 +91,18 @@ void Motor_Init(void) {
     /* 参数表是编译期常量，正常不会失败；失败时圆识别自动关闭，其余逻辑照原样跑 */
     Circle_Cfg_Err = (Task_CircleConfig(&s_circle_cfg) != 0) ? 1 : 0;
     /* 路线参数：失败时阶段机不启动，退回"圆+直角都常开"的老行为 */
+    choose_way = 3;
+    s_mission_cfg.route = choose_way;
     Mission_Cfg_Err = (Task_MissionConfig(&s_mission_cfg) != 0) ? 1 : 0;
     VelRamp_Init(&s_vel_ramp, CFG_ACC_LINEAR, CFG_ACC_ANGULAR);
     VisionUart_Init();
     BSP_Rc_Init();
-    choose_way = 3;
 }
 
 void Motor_Running(void) {
     Tracking_Motion();
 }
 
-/* ==== 转向以及曲线循迹的状态机 ==== */
 static TaskGrayState_t Gray_Map(int bsp_choice) {
     switch (bsp_choice) {
     case Gray_Straight:  return TaskGray_Straight;
@@ -226,5 +224,6 @@ void Tracking_Motion(void) {
 
 void update_choose(int way) {
     choose_way = way;
+    Task_MissionConfig(&s_mission_cfg);
 }
 

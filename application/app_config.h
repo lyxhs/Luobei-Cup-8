@@ -56,7 +56,7 @@
 
 /* ==================== 8. 行为状态机参数 ==================== */
 #define CFG_LINE_VX              0.17f    /* 循迹时小车往前跑的速度 m/s */
-#define CFG_TURN_WZ              1.4f     /* 转弯时原地自转的快慢 rad/s（左转正/右转负） */
+#define CFG_TURN_WZ              1.45f    /* 转弯时原地自转的快慢 rad/s（左转正/右转负） */
 #define CFG_TURN_TIME_S          1.10f    /* 转弯转多久算完成（当前按时间转约90°） */
 #define CFG_TURN_TIMEOUT_S       1.60f    /* 转弯超过这个时间没转完就停车保护 */
 
@@ -69,13 +69,14 @@
 #define CFG_CIRCLE_EXIT_SPLITS   2        /* 数到几次"两条线分开"判定出圈 */
 #define CFG_CIRCLE_MIN_LOOP_MS   800      /* 两次分开之间最短间隔 ms，防止太快误判 */
 #define CFG_CIRCLE_MAX_LOOP_MS   10000    /* 进圈后超过这么久还没出圈，强制退出兜底 */
-#define CFG_CIRCLE_ENTER_TIMEOUT_MS 5000  /* 第1次分开后多久没等到第2次，判假分开恢复直行 */
-#define CFG_CIRCLE_DEBUG_STOP_MS 1000     /* 调试用：进圈后原地停多久确认入口，调成 0 正常跑 */
+#define CFG_CIRCLE_ENTER_TIMEOUT_MS 4000  /* 第1次分开后多久没等到第2次，判假分开恢复直行 */
+#define CFG_CIRCLE_DEBUG_STOP_MS 300      /* 调试用：进圈后原地停多久确认入口，调成 0 正常跑 */
 
 /* ==================== 10. 路线选择（任务阶段机）==================== */
 /* 路线号 1=右转 2=直行 3=左转（进选路区后按它走） */
-#define CFG_ROUTE            3    /* 本次跑哪条路：1 / 2 / 3 */
-#define CFG_ROUTE_CONFIRM_N  5    /* 路口标记要连续看到几拍才认（防压线抖动误判） */
+#define CFG_ROUTE            2    /* 本次跑哪条路：1 / 2 / 3 */
+#define CFG_ROUTE_CONFIRM_N  3    /* 路口标记要连续看到几拍才认（防压线抖动误判） */
+#define CFG_FINISH_VX        0.4f /* 出圈再转完直角弯后巡航的速度 m/s，0=不提速 */
 
 /* ==================== 11. 遥控（LoRa，bsp_rc_link）==================== */
 #define CFG_RC_STICK_MAX         1000     /* 摇杆满杆的原始读数 */
