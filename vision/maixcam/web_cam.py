@@ -139,7 +139,7 @@ def handle(conn):
             try:
                 with cam_lock:
                     img_raw = cam.read()
-                res = classifier.classify(img_raw)
+                res = classifier.classify(img_raw, fit=image.Fit.FIT_FILL)
                 # 红绿灯
                 light = None
                 best_area = 0
