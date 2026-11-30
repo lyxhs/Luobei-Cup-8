@@ -27,6 +27,8 @@ static uint8_t s_idx = 0;
 static uint8_t s_need = 0;
 static uint32_t s_last_frame_ms = 0;           /* 最后一次收到有效帧的时刻 */
 
+volatile uint32_t Rc_Bytes_Val = 0;            /* 观测口：累计收到的原始字节数（含乱码），0=串口线上无任何信号 */
+
 /* CRC8：多项式 0x07，初值 0，覆盖 LEN+CMD+DATA */
 static uint8_t rc_crc8(const uint8_t *d, uint8_t n) {
     uint8_t c = 0;
@@ -75,6 +77,7 @@ static void on_frame(void) {
 
 /* 收字节状态机：找帧头 → 读 LEN → 收满整帧校验 CRC */
 static void feed(uint8_t b) {
+    Rc_Bytes_Val++;
     if (s_idx == 0) {
         if (b == RC_FRAME_H0) s_buf[s_idx++] = b;
         return;

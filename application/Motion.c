@@ -1,9 +1,6 @@
 //
 // Created by 刘宇翔 on 2026/11/12.
 //
-// 2026-11-21 合并说明：本地(视觉观测+串口初始化) 与 远程1.5.1(四方向测试、
-// 左右分参数、DRV/ENC取反宏、AT8236最小占比修正) 冲突，此版本为两边合并结果。
-// 当前默认行为 = 队友的四方向自动测试；循迹/状态机链路待灰度标定后再切回。
 
 #include "Motion.h"
 #include "main.h"
@@ -15,6 +12,7 @@
 #include "bsp_Grayscale.h"
 #include "bsp_vision_uart.h"
 #include "bsp_rc_link.h"          /* LoRa 遥控接收 */
+#include "bsp_imu.h"              /* BMI088 陀螺仪（转弯角度闭环） */
 #include "components_Task.h"      /* 循迹/转弯状态机（components 层，参数经 Task_Init 注入） */
 #include "components_ramp.h"      /* 目标速度限加速度（切回循迹链路时用） */
 #include "components_filter.h"    /* 转速反馈低通（Kd 非 0 的前提） */
@@ -45,6 +43,16 @@ volatile int Route_Val = 0;                /* 状态机里实际生效的路线�
 /* 遥控观测口 */
 volatile int Rc_Alive_Val = 0;             /* 1 = 300ms 内收到过 LoRa 有效帧 */
 volatile int Rc_Mode_Val = 0;              /* 0待机 1自动 2手动 */
+volatile uint32_t Rc_Frames_Val = 0;       /* 累计有效帧数（CRC通过） */
+volatile uint32_t Rc_CrcErr_Val = 0;       /* 累计CRC错误帧数 */
+
+/* BMI088 观测口 */
+volatile float Imu_Gz_Val = 0.0f;          /* Z 轴角速度 度/秒（已减零偏） */
+volatile float Imu_Angle_Val = 0.0f;       /* Z 轴连续积分角度 度（调试用，看转动前后差值） */
+volatile int Imu_Ready_Val = 0;            /* 1 = IMU 初始化成功 */
+volatile int Imu_InitErr_Val = 0;          /* BSP_IMU_Init 返回的错误码 */
+volatile int Imu_AccId_Val = 0;            /* 加速度计 CHIP_ID，正常 0x1E */
+volatile int Imu_GyrId_Val = 0;            /* 陀螺仪 CHIP_ID，正常 0x0F */
 
 /* ---- 算法模块实例（components 层：参数全来自 app_config.h）---- */
 static VelRamp_t s_vel_ramp;                       /* 车体目标速度斜坡 */
@@ -97,6 +105,12 @@ void Motor_Init(void) {
     VelRamp_Init(&s_vel_ramp, CFG_ACC_LINEAR, CFG_ACC_ANGULAR);
     VisionUart_Init();
     BSP_Rc_Init();
+    Imu_InitErr_Val = (int)BSP_IMU_Init();
+    Imu_Ready_Val = (int)BSP_IMU_IsReady();
+    BSP_IMU_ZeroGyro();               /* 上电静止时校准零偏 */
+    ImuId_t imu_id = BSP_IMU_ReadId();
+    Imu_AccId_Val = (int)imu_id.acc_id;
+    Imu_GyrId_Val = (int)imu_id.gyro_id;
 }
 
 void Motor_Running(void) {
@@ -156,6 +170,14 @@ void Tracking_Motion(void) {
     for (int i = 0; i < 4; i++) {
         Motor_Get_Speed(i);
     }
+
+    /* BMI088：每拍读 Z 轴角速度，供转弯角度闭环使用 */
+    ImuData_t imu = BSP_IMU_Read();
+    if (imu.valid != 0U) {
+        Imu_Gz_Val = imu.gz_dps;
+        Imu_Angle_Val += imu.gz_dps * CFG_CTRL_DT;
+    }
+
     Vision_Color = Vision_GetColor();
     Vision_Digit = Vision_GetDigit();
 
@@ -179,6 +201,8 @@ void Tracking_Motion(void) {
     RcLinkData_t rc = BSP_Rc_Get();
     Rc_Alive_Val = (int)rc.alive;
     Rc_Mode_Val = (int)rc.mode;
+    Rc_Frames_Val = rc.frames;
+    Rc_CrcErr_Val = rc.crc_err;
     uint8_t rc_mode = Rc_EffectiveMode(rc);
     static uint8_t s_prev_rc_mode = RC_MODE_AUTO;
 

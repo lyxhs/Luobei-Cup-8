@@ -33,6 +33,8 @@ typedef struct {
     uint32_t crc_err;  /* 累计 CRC 错误帧数 */
 } RcLinkData_t;
 
+extern volatile uint32_t Rc_Bytes_Val;   /* 观测口：累计收到的原始字节数，CubeMonitor 直接按名添加 */
+
 /** @brief 初始化链路：USART2 重配为 115200（CubeMX 里配的是 921600）并清状态。上电调一次 */
 void BSP_Rc_Init(void);
 
