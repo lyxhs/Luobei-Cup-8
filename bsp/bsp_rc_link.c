@@ -123,14 +123,26 @@ void BSP_Rc_Init(void) {
     s_idx = 0;
     s_need = 0;
     s_last_frame_ms = 0;
+
+    /* 接收必须走中断：主循环一拍约 10ms，115200 下这段时间线上最多可到 100 字节，
+       纯轮询每拍只取得到 1 字节，整帧永远拼不齐。 */
+    __HAL_UART_CLEAR_OREFLAG(&huart4);
+    __HAL_UART_ENABLE_IT(&huart4, UART_IT_RXNE);
+    __HAL_UART_ENABLE_IT(&huart4, UART_IT_ERR);   /* ORE 也要能进中断，否则溢出后停收 */
+    HAL_NVIC_SetPriority(UART4_IRQn, 5, 0);
+    HAL_NVIC_EnableIRQ(UART4_IRQn);
+}
+
+/* UART4 接收中断：直接读 DR，不经过 HAL 状态机 */
+void BSP_Rc_IrqHandler(void) {
+    if (__HAL_UART_GET_FLAG(&huart4, UART_FLAG_RXNE) != RESET) {
+        feed((uint8_t)(huart4.Instance->DR & 0xFFu));
+    } else if (__HAL_UART_GET_FLAG(&huart4, UART_FLAG_ORE) != RESET) {
+        (void)huart4.Instance->DR;   /* 读 SR 后读 DR 清 ORE */
+    }
 }
 
 void BSP_Rc_Task(void) {
-    /* 轮询收字节，非阻塞 */
-    while (__HAL_UART_GET_FLAG(&huart4, UART_FLAG_RXNE) != RESET) {
-        feed((uint8_t)(huart4.Instance->DR & 0xFFu));
-    }
-
     /* 失联检测：超时置 alive=0，执行层据此强制停车 */
     if (s_rc.alive != 0u && (HAL_GetTick() - s_last_frame_ms) > RC_LOST_MS) {
         s_rc.alive = 0;
@@ -138,5 +150,11 @@ void BSP_Rc_Task(void) {
 }
 
 RcLinkData_t BSP_Rc_Get(void) {
-    return s_rc;
+    RcLinkData_t out;
+    uint32_t primask = __get_PRIMASK();
+
+    __disable_irq();
+    out = s_rc;                    /* 中断会改 s_rc，拷贝时关一下中断 */
+    __set_PRIMASK(primask);
+    return out;
 }

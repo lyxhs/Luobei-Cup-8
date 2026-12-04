@@ -232,4 +232,13 @@ void USART1_IRQHandler(void)
   HAL_UART_IRQHandler(&huart1);
 }
 
+/* ---- UART4 中断入口（LoRa 遥控接收，H3 接口）----
+ * ioc 里 UART4 没勾 NVIC，CubeMX 不会生成这个 Handler；
+ * NVIC 由 bsp_rc_link.c 的 BSP_Rc_Init() 手动开启。 */
+extern void BSP_Rc_IrqHandler(void);
+void UART4_IRQHandler(void)
+{
+  BSP_Rc_IrqHandler();
+}
+
 /* USER CODE END 1 */
