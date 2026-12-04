@@ -116,6 +116,23 @@ TaskPhase_t Task_GetPhase(void);
 /** @brief 状态机内部实际持有的路线号（观测用，0 表示阶段机未启用） */
 uint8_t Task_GetRoute(void);
 
+/**
+ * @brief  运行中修改路线号（给视觉选路用）
+ * @param  route 1=右转 2=直行 3=左转
+ * @return 0 生效；-1 参数非法或已经过了选路阶段
+ * @note   只允许在"选路阶段还没转弯"时改，避免跑一半换路线
+ */
+int Task_SetRoute(uint8_t route);
+
+/**
+ * @brief  原地保持：1 = 冻结状态机并输出零速度（红绿灯停车用），0 = 恢复
+ * @note   保持期间所有计时和阶段都不推进，释放后从原处继续
+ */
+void Task_SetHold(uint8_t hold);
+
+/** @brief 当前是否处于保持状态 */
+uint8_t Task_GetHold(void);
+
 void set_Vx(float vx);
 
 #endif //COMPONENTS_COMPONENTS_TASK_H

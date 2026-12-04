@@ -3,7 +3,7 @@
 //
 // LoRa 遥控接收链路（车端）。协议与硬件组交接包 rclink.c 一致，收发两端通用
 //
-// 硬件：DX-LR32-433T22D 接 USART2（H4 座），115200 8N1，模块 M0/M1 必须接 GND
+// 硬件：DX-LR32-433T22D 接 UART4（H3 座），115200 8N1，模块 M0/M1 必须接 GND
 // 帧格式：0xAA 0x55 | LEN | CMD | DATA | CRC8（多项式 0x07，初值 0，覆盖 LEN+CMD+DATA，小端）
 // CMD：0x01 摇杆(int16 x,y,w，±1000) 0x02 按键(u8) 0x03 模式(u8) 0x10 心跳
 //
@@ -35,7 +35,7 @@ typedef struct {
 
 extern volatile uint32_t Rc_Bytes_Val;   /* 观测口：累计收到的原始字节数，CubeMonitor 直接按名添加 */
 
-/** @brief 初始化链路：USART2 重配为 115200（CubeMX 里配的是 921600）并清状态。上电调一次 */
+/** @brief 初始化链路：UART4 重配为 115200 并清状态。上电调一次 */
 void BSP_Rc_Init(void);
 
 /** @brief 链路一拍：轮询收帧 + 失联检测（300ms 无帧置 alive=0）。主循环每拍调用 */

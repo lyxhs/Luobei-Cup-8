@@ -86,4 +86,12 @@
 #define CFG_RC_TAKEOVER_TH       80       /* 摇杆推过这个幅度就切成手动模式 */
 #define CFG_RC_TAKEBACK_MS       1000     /* 摇杆回中保持这么久自动交回循迹 */
 
+/* ==================== 12. 视觉（红绿灯 + 号码牌）==================== */
+/* 视觉每帧 3 字节：0xAA 数据 0x55；颜色 1红 2黄 3绿 0灭，数字 0x20+n */
+#define CFG_VISION_ROUTE_ENABLE   1       /* 1 = 用号码牌数字自动选路；0 = 只用 CFG_ROUTE */
+#define CFG_VISION_DIGIT_STABLE_MS 200    /* 数字保持不变多久才认 */
+#define CFG_VISION_COLOR_STABLE_MS 250    /* 颜色保持不变多久才认（防单帧误判） */
+#define CFG_VISION_ALIVE_MS       1500    /* 多久没收到帧就认为视觉掉线（仅观测） */
+#define CFG_VISION_LIGHT_ENABLE   1       /* 1 = 红绿灯闸门生效；0 = 完全忽略颜色 */
+
 #endif //APPLICATION_APP_CONFIG_H

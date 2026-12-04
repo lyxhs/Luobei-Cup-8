@@ -7,9 +7,9 @@
 #   - 距离自适应: 红板最大边 > 0.6*短边 用整帧, 否则裁红板 1.2 倍
 #   - 最近 5 次分类做投票, 至少 3 票一致且平均置信度 >= 0.65 才更新
 #   - 红绿灯连续 3 帧一致才切换
-#   - 串口协议不变: 0xAA <code> 0x55
-#       红/黄/绿 = 0x01 / 0x02 / 0x03
-#       数字     = 0x20 + n
+#   - 串口协议按硬件组交接包：0xAA 0x55 LEN CMD DATA... CRC8
+#       0x22 红绿灯: 1 字节  0=无 1=红 2=绿 3=黄
+#       0x23 路线牌: 1 字节  1~3
 import math
 import os
 import sys
@@ -23,6 +23,10 @@ TH = {
     "GREEN":  [[15, 100, -128, -25, -25, 90]],
 }
 COL = {"RED": image.COLOR_RED, "YELLOW": image.COLOR_YELLOW, "GREEN": image.COLOR_GREEN}
+LIGHT_CODE = {"RED": 0x01, "GREEN": 0x02, "YELLOW": 0x03}   # 0x00 = 灭/没看见
+CMD_LIGHT = 0x22
+CMD_ROUTE = 0x23
+RESEND_MS = 500           # 每 500ms 重发一次当前结果，车端据此判断是否掉线
 
 LIGHT_MIN_AREA = 800      # 红绿灯最小面积
 ROI_FULL_RATIO = 0.6      # 红板最大边超过短边的这个比例 -> 认为很近, 用整帧
@@ -49,12 +53,26 @@ except Exception:
     uart_fd = -1
 
 
-def send(code):
-    if uart_fd >= 0:
-        try:
-            os.write(uart_fd, bytes([0xAA, code, 0x55]))
-        except Exception:
-            pass
+def crc8(data):
+    """多项式 0x07，初值 0x00"""
+    c = 0
+    for b in data:
+        c ^= b
+        for _ in range(8):
+            c = ((c << 1) ^ 0x07) & 0xFF if (c & 0x80) else (c << 1) & 0xFF
+    return c
+
+
+def send(cmd, data):
+    """打包 AA 55 LEN CMD DATA CRC8 发出，CRC 覆盖 LEN+CMD+DATA"""
+    if uart_fd < 0:
+        return
+    payload = bytes([len(data), cmd]) + bytes(data)
+    frame = b"\xAA\x55" + payload + bytes([crc8(payload)])
+    try:
+        os.write(uart_fd, frame)
+    except Exception:
+        pass
 
 
 def softmax(logits):
@@ -117,6 +135,7 @@ def main():
     disp = display.Display() if use_ui else None
     frame = 0
     last_print = 0
+    last_send = 0
     digit_hist = []
     last_cand = None
     cand_count = 0
@@ -143,7 +162,8 @@ def main():
             cand_count = 1
         if cand_count >= LIGHT_STABLE_N and light != stable_light:
             stable_light = light
-            send({"RED": 0x01, "YELLOW": 0x02, "GREEN": 0x03}[light])
+            # light 为 None（灯灭了）时发 0x00；原写法在这里会 KeyError 直接崩
+            send(CMD_LIGHT, [LIGHT_CODE.get(light, 0x00)])
 
         # ---------- 数字（每 10 帧一次，5 帧投票）----------
         if frame % 10 == 0:
@@ -162,7 +182,7 @@ def main():
                     if avg >= DIGIT_MIN_PROB and top != stable_digit:
                         stable_digit = top
                         stable_prob = avg
-                        send(0x20 + int(top))
+                        send(CMD_ROUTE, [int(top)])
 
         # ---------- 界面 ----------
         if use_ui and disp is not None:
@@ -173,8 +193,16 @@ def main():
                                 color=image.COLOR_GREEN, scale=1.3)
             disp.show(img)
 
-        # ---------- 打印（每秒一次）----------
+        # ---------- 定时重发当前结果（车端可据此判断视觉掉线）----------
         now = time.ticks_ms()
+        if now - last_send >= RESEND_MS:
+            last_send = now
+            if stable_light is not None:
+                send(CMD_LIGHT, [LIGHT_CODE[stable_light]])
+            if stable_digit is not None:
+                send(CMD_ROUTE, [int(stable_digit)])
+
+        # ---------- 打印（每秒一次）----------
         if now - last_print >= 1000:
             last_print = now
             print("LIGHT %s  DIGIT %s  prob %.2f" % (stable_light, stable_digit, stable_prob), flush=True)

@@ -54,6 +54,9 @@ static float    s_circle_ms = 0.0f;     /* 进入 RUN 之后累计的毫秒数 *
 static uint8_t  s_boost_done = 0U;
 static uint16_t s_boost_base = 0U;
 
+/* 原地保持（红绿灯停车）：1 = 冻结状态机，输出零速度 */
+static uint8_t  s_hold = 0U;
+
 void set_Vx(float vx) {
     s_line_vx = vx;
 }
@@ -87,6 +90,7 @@ void Task_Init(float line_vx, float turn_wz, float turn_time_s, float turn_timeo
     s_route_ready = 0U;
     s_boost_done = 0U;
     s_boost_base = 0U;
+    s_hold = 0U;
 
     Tracking_PID_Reset();
     BSP_Gray_TurnCountClear();
@@ -378,6 +382,11 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
                       GrayCirclePattern_t circle_pattern) {
     BodyVel_t out = { 0.0f, 0.0f, 0.0f };
 
+    /* 保持状态：只输出零速度，不推进任何计时和阶段 */
+    if (s_hold != 0U) {
+        return out;
+    }
+
     int tangent_edge = Circle_TangentEdge(circle_pattern);
 
     if (s_state == TASK_LINE_FOLLOW) {
@@ -487,4 +496,24 @@ TaskPhase_t Task_GetPhase(void) {
 
 uint8_t Task_GetRoute(void) {
     return s_mission_enabled ? s_mission_cfg.route : 0U;
+}
+
+int Task_SetRoute(uint8_t route) {
+    if (!s_mission_enabled || route < 1U || route > 3U) {
+        return -1;
+    }
+    if (s_phase != TASK_PHASE_ROUTE_SELECT) {
+        return -1;          /* 已经转弯了，不允许中途换路 */
+    }
+    s_mission_cfg.route = route;
+    s_phase_cnt = 0U;
+    return 0;
+}
+
+void Task_SetHold(uint8_t hold) {
+    s_hold = (hold != 0U) ? 1U : 0U;
+}
+
+uint8_t Task_GetHold(void) {
+    return s_hold;
 }

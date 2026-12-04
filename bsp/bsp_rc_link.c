@@ -8,7 +8,7 @@
 #include "bsp_rc_link.h"
 #include "main.h"
 
-extern UART_HandleTypeDef huart2;   /* CubeMX 生成，引脚 PA2/PA3 → H4 座 */
+extern UART_HandleTypeDef huart4;   /* CubeMX 生成，引脚 PC10/PC11 → H3 座 */
 
 #define RC_FRAME_H0        0xAAu
 #define RC_FRAME_H1        0x55u
@@ -108,8 +108,8 @@ static void feed(uint8_t b) {
 
 void BSP_Rc_Init(void) {
     /* CubeMX 默认 921600，LoRa 模块固定 115200，这里重配 */
-    huart2.Init.BaudRate = 115200;
-    (void)HAL_UART_Init(&huart2);
+    huart4.Init.BaudRate = 115200;
+    (void)HAL_UART_Init(&huart4);
 
     s_rc.vx = 0;
     s_rc.vy = 0;
@@ -127,8 +127,8 @@ void BSP_Rc_Init(void) {
 
 void BSP_Rc_Task(void) {
     /* 轮询收字节，非阻塞 */
-    while (__HAL_UART_GET_FLAG(&huart2, UART_FLAG_RXNE) != RESET) {
-        feed((uint8_t)(huart2.Instance->DR & 0xFFu));
+    while (__HAL_UART_GET_FLAG(&huart4, UART_FLAG_RXNE) != RESET) {
+        feed((uint8_t)(huart4.Instance->DR & 0xFFu));
     }
 
     /* 失联检测：超时置 alive=0，执行层据此强制停车 */
