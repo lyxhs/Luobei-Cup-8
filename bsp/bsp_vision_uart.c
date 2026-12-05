@@ -132,7 +132,6 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
   }
 }
 
-/* 溢出/噪声等错误会让 HAL 停掉接收，这里重新武装，避免静默断联 */
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart) {
   if (huart->Instance == USART2) {
     s_state = 0;
@@ -140,11 +139,11 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart) {
   }
 }
 
-uint8_t Vision_GetColor(void) {
+int Vision_GetColor(void) {
   return s_color;
 }
 
-uint8_t Vision_GetDigit(void) {
+int Vision_GetDigit(void) {
   return s_digit;
 }
 

@@ -52,22 +52,11 @@ static void     bsp_motor_apply_output(BSP_MotorId_t id);
 
 /* Private functions ---------------------------------------------------------*/
 
-/**
-  * @brief  检查电机编号是否合法。
-  * @param  id 电机编号
-  * @retval true 合法；false 越界
-  */
 static bool bsp_motor_is_valid(BSP_MotorId_t id)
 {
     return ((uint32_t)id < (uint32_t)BSP_MOTOR_COUNT) ? true : false;
 }
 
-/**
-  * @brief  使能 DWT 周期计数器，用于微秒级测速时间基准。
-  * @note   Cortex-M3 的 DWT CYCCNT 在 72 MHz 下约 59.6 s 回绕一次，
-  *         代码中一律使用无符号差值计算，回绕安全。
-  * @retval None
-  */
 static void bsp_motor_timebase_init(void)
 {
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
@@ -75,11 +64,7 @@ static void bsp_motor_timebase_init(void)
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 }
 
-/**
-  * @brief  按当前占空比写方向引脚和 PWM 比较值。
-  * @param  id 电机编号
-  * @retval None
-  */
+
 static void bsp_motor_apply_output(BSP_MotorId_t id)
 {
     const BSP_MotorHw_t *hw = &s_hw[id];

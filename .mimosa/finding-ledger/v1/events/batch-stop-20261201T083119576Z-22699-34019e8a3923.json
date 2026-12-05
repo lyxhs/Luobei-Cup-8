@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "mimosa-finding-ledger-batch/v1",
+  "batchId": "stop-20261201T083119576Z-22699-34019e8a3923",
+  "runId": "20261201T083119576Z-22699-34019e8a3923",
+  "runStatus": "completed",
+  "coverage": {
+    "status": "complete",
+    "reasons": []
+  },
+  "source": {
+    "component": "zcode-hook",
+    "operationId": "Stop"
+  },
+  "revision": "791a97f31821d8a1d49e2eeb601e7871df1504cd",
+  "diffHash": "f3e5ce74eedd1c9ababd0b35990fb1311e799a7de0055c64da7d18b70a78c68a",
+  "rulesVersion": "unavailable",
+  "sessionHash": "9b6ad0cfbdb2173e702cd6e1fe240e0c7f4ede16dd319ac1833d5cceb8dfc4c5",
+  "reportRef": ".mimosa/reports/task-review-sess_4138338c-ae72-4962-871c-91a63e0c902a-20261201T083119576Z-22699-34019e8a3923.json",
+  "events": [],
+  "observedFindingIds": [],
+  "verifiedFiles": [
+    {
+      "file": "bsp/bsp_rc_link.c",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "bsp/bsp_rc_link.h",
+      "direct": "complete",
+      "projectContext": "partial"
+    }
+  ],
+  "recordedAt": "2026-12-01T08:31:19.920Z"
+}

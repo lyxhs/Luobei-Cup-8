@@ -25,8 +25,6 @@ volatile float Output[4];
 /* ---- 视觉数据观测口 ----
  * Vision_GetColor/GetDigit 返回的是"最后一次收到的值"，没有时间戳，
  * 可能是旧数据；做任务切换判断时要自行加防抖和超时。 */
-volatile uint8_t Vision_Color = 0xFF;  /* 1红 2绿 3黄 0灭 0xFF未收到 */
-volatile uint8_t Vision_Digit = 0;     /* 1~9，0=未识别 */
 
 /* ---- 视觉联动观测口 ---- */
 volatile int Vis_Color_Val = 0;         /* 防抖后颜色：0灭/1红/2绿/3黄 */
@@ -69,7 +67,6 @@ static LPF_t     s_speed_lpf[MECANUM_WHEEL_COUNT]; /* 每轮转速反馈低通 *
 
 int choose_way = 0;
 
-/* ---- 圆（相切环）识别参数，全部来自 app_config.h 第9节 ---- */
 static const TaskCircleCfg_t s_circle_cfg = {
     .min_loop_ms      = CFG_CIRCLE_MIN_LOOP_MS,
     .max_loop_ms      = CFG_CIRCLE_MAX_LOOP_MS,
@@ -80,7 +77,7 @@ static const TaskCircleCfg_t s_circle_cfg = {
 };
 
 static TaskMissionCfg_t s_mission_cfg = {
-    .route     = CFG_ROUTE,
+    .route     = 1,
     .confirm_n = CFG_ROUTE_CONFIRM_N,
     .finish_vx = CFG_FINISH_VX,
 };
@@ -105,9 +102,7 @@ void Motor_Init(void) {
     Mecanum_Init(0.026f, 0.0575f, 0.09f);
     Tracking_PID_Init(CFG_Tracking_PID_KP, CFG_Tracking_PID_KI);
     Task_Init(CFG_LINE_VX, CFG_TURN_WZ, CFG_TURN_TIME_S, CFG_TURN_TIMEOUT_S);  /* 状态机参数注入 */
-    /* 参数表是编译期常量，正常不会失败；失败时圆识别自动关闭，其余逻辑照原样跑 */
     Circle_Cfg_Err = (Task_CircleConfig(&s_circle_cfg) != 0) ? 1 : 0;
-    /* 路线参数：失败时阶段机不启动，退回"圆+直角都常开"的老行为 */
     choose_way = 3;
     s_mission_cfg.route = choose_way;
     Mission_Cfg_Err = (Task_MissionConfig(&s_mission_cfg) != 0) ? 1 : 0;
@@ -137,10 +132,6 @@ static TaskGrayState_t Gray_Map(int bsp_choice) {
     }
 }
 
-/* 生效模式：
- *   1) 遥控发过模式帧 → 以帧为准（遥控端以后绑定按键即自动生效）
- *   2) 没发过模式帧 → 推摇杆即接管手动，回中保持 CFG_RC_TAKEBACK_MS 后回自动
- *   3) 失联保持上次模式（手动失联由执行层强制停车），从未连过遥控默认自动 */
 static uint8_t Rc_EffectiveMode(RcLinkData_t rc) {
     static uint8_t s_effective = RC_MODE_AUTO;
     static uint8_t s_stick_manual = 0;
@@ -150,34 +141,30 @@ static uint8_t Rc_EffectiveMode(RcLinkData_t rc) {
     if (rc.alive != 0u) {
         s_ever_alive = 1;
         if (rc.mode_seen != 0u) {
-            s_effective = rc.mode;                    /* 模式帧优先 */
+            s_effective = rc.mode;
         } else {
             int32_t stick2 = (int32_t)rc.vx * rc.vx
                            + (int32_t)rc.vy * rc.vy
                            + (int32_t)rc.w  * rc.w;
             int32_t th2 = (int32_t)CFG_RC_TAKEOVER_TH * CFG_RC_TAKEOVER_TH;
             if (stick2 > th2) {
-                s_stick_manual = 1;                   /* 推杆接管 */
+                s_stick_manual = 1;
                 s_center_since = 0;
             } else if (s_stick_manual != 0u) {
                 if (s_center_since == 0u) {
                     s_center_since = HAL_GetTick();
                 }
                 if ((HAL_GetTick() - s_center_since) >= CFG_RC_TAKEBACK_MS) {
-                    s_stick_manual = 0;               /* 回中够久，交还自动循迹 */
+                    s_stick_manual = 0;
                     s_center_since = 0;
                 }
             }
             s_effective = s_stick_manual ? RC_MODE_MANUAL : RC_MODE_AUTO;
         }
     }
-    /* 失联：保持上次模式不动 */
     return s_effective;
 }
 
-/* 红绿灯闸门：
- *   只有在"出圈之后的路段"（FINISH 阶段）才武装，避免起步时把红号码牌当红灯；
- *   红灯 → 停车等；绿灯 → 走；黄灯/灭 → 保持当前状态（黄灯是缓冲时间）。 */
 static uint8_t Light_Gate(VisionState_t vis) {
     static uint8_t s_hold = 0;
 
@@ -199,7 +186,6 @@ void Tracking_Motion(void) {
         Motor_Get_Speed(i);
     }
 
-    /* BMI088：每拍读 Z 轴角速度，供转弯角度闭环使用 */
     ImuData_t imu = BSP_IMU_Read();
     if (imu.valid != 0U) {
         Imu_Gz_Val = imu.gz_dps;
@@ -208,8 +194,6 @@ void Tracking_Motion(void) {
 
     Vision_Update();
     VisionState_t vis = Vision_Get();
-    Vision_Color = Vision_GetColor();
-    Vision_Digit = Vision_GetDigit();
     Vis_Color_Val = (int)vis.color;
     Vis_Digit_Val = (int)vis.digit;
     Vis_Alive_Val = (int)vis.alive;
@@ -223,14 +207,10 @@ void Tracking_Motion(void) {
             Gray_Bits_Val |= (1 << i);
         }
     }
-    /* 圆特征分类只读本拍掩码，必须紧跟在 BSP_Gray_Choice() 之后 */
     GrayCirclePattern_t circle_pat = BSP_Gray_CirclePattern();
     Gray_Circle_Pat_Val = (int)circle_pat;
-    /* 权重模式由状态机决定：圆上会换成忽略最左探头的那张表（切换有 1 拍延迟） */
     Gray_Weight_Val = BSP_Gray_Weight(Task_GetWeightMode());
     Gray_Turn_Count_Val = BSP_Gray_TurnCountGet();
-
-    /* 遥控链路：收帧 + 失联检测 */
     BSP_Rc_Task();
     RcLinkData_t rc = BSP_Rc_Get();
     Rc_Alive_Val = (int)rc.alive;
@@ -243,18 +223,15 @@ void Tracking_Motion(void) {
     BodyVel_t target = { 0.0f, 0.0f, 0.0f };
     uint8_t light_hold = 0;
     if (rc_mode == RC_MODE_AUTO) {
-        /* 自动：灰度循迹/圆/路线状态机（原有链路）。手动切回时复位，防残留转弯态 */
         if (s_prev_rc_mode != RC_MODE_AUTO) {
             Task_Init(CFG_LINE_VX, CFG_TURN_WZ, CFG_TURN_TIME_S, CFG_TURN_TIMEOUT_S);
         }
-        /* 视觉选路：只在选路阶段接受一次数字，成功后就锁定不再改 */
         if (CFG_VISION_ROUTE_ENABLE != 0 && Route_Src_Val == 0) {
             uint8_t digit = Vision_TakeDigit();
             if (digit >= 1U && digit <= 3U && Task_SetRoute(digit) == 0) {
                 Route_Src_Val = 1;
             }
         }
-        /* 红绿灯停车：必须在 Task_Update 之前置位才能本拍生效 */
         light_hold = Light_Gate(vis);
         Task_SetHold(light_hold);
         Light_Hold_Val = (int)light_hold;
@@ -264,17 +241,15 @@ void Tracking_Motion(void) {
                              Gray_Weight_Val,
                              circle_pat);
     } else if (rc_mode == RC_MODE_MANUAL && rc.alive != 0u) {
-        /* 手动：摇杆直接给目标，经同一套斜坡/逆解/PID 执行 */
         Task_SetHold(0U);
         Light_Hold_Val = 0;
         target.vx = (float)rc.vx * CFG_RC_VX_MAX / (float)CFG_RC_STICK_MAX;
         target.vy = (float)rc.vy * CFG_RC_VY_MAX / (float)CFG_RC_STICK_MAX;
         target.wz = (float)rc.w  * CFG_RC_WZ_MAX / (float)CFG_RC_STICK_MAX;
     } else {
-        Task_SetHold(0U);          /* 待机/手动失联：解除保持，靠零速度停车 */
+        Task_SetHold(0U);
         Light_Hold_Val = 0;
     }
-    /* 手动但失联 / 待机：target 保持全零（安全停车） */
     s_prev_rc_mode = rc_mode;
 
     Task_State_Val = (int)Task_GetState();
@@ -289,7 +264,6 @@ void Tracking_Motion(void) {
         float spd = LPF_Update(&s_speed_lpf[i], Motor_Speed[i]);
         float out = PID_Calc(wheel_rpm[i], spd, CFG_CTRL_DT, i);
 
-        /* 输出方向保护：目标为正时不输出负占空比（反之亦然） */
         if (wheel_rpm[i] > 0.0f && out < 0.0f) out = 0.0f;
         if (wheel_rpm[i] < 0.0f && out > 0.0f) out = 0.0f;
 
@@ -300,7 +274,7 @@ void Tracking_Motion(void) {
 
 void update_choose(int way) {
     choose_way = way;
-    s_mission_cfg.route = (uint8_t)way;   /* 之前只改了 choose_way，路线实际没变 */
+    s_mission_cfg.route = (uint8_t)way;
     Task_MissionConfig(&s_mission_cfg);
 }
 

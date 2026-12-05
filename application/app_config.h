@@ -74,17 +74,16 @@
 
 /* ==================== 10. 路线选择（任务阶段机）==================== */
 /* 路线号 1=右转 2=直行 3=左转（进选路区后按它走） */
-#define CFG_ROUTE            2    /* 本次跑哪条路：1 / 2 / 3 */
-#define CFG_ROUTE_CONFIRM_N  3    /* 路口标记要连续看到几拍才认（防压线抖动误判） */
+#define CFG_ROUTE_CONFIRM_N  4    /* 路口标记要连续看到几拍才认（防压线抖动误判） */
 #define CFG_FINISH_VX        0.4f /* 出圈再转完直角弯后巡航的速度 m/s，0=不提速 */
 
 /* ==================== 11. 遥控（LoRa，bsp_rc_link）==================== */
 #define CFG_RC_STICK_MAX         1000     /* 摇杆满杆的原始读数 */
-#define CFG_RC_VX_MAX            0.50f    /* 手动模式满杆前进/后退速度 m/s */
-#define CFG_RC_VY_MAX            0.40f    /* 手动模式满杆左右横移速度 m/s */
-#define CFG_RC_WZ_MAX            1.50f    /* 手动模式满杆自转角速度 rad/s */
+#define CFG_RC_VX_MAX            1.00f    /* 手动模式满杆前进/后退速度 m/s */
+#define CFG_RC_VY_MAX            0.00f    /* 手动模式满杆左右横移速度 m/s */
+#define CFG_RC_WZ_MAX            2.00f    /* 手动模式满杆自转角速度 rad/s */
 #define CFG_RC_TAKEOVER_TH       80       /* 摇杆推过这个幅度就切成手动模式 */
-#define CFG_RC_TAKEBACK_MS       1000     /* 摇杆回中保持这么久自动交回循迹 */
+#define CFG_RC_TAKEBACK_MS       10000     /* 摇杆回中保持这么久自动交回循迹 */
 
 /* ==================== 12. 视觉（红绿灯 + 号码牌）==================== */
 /* 视觉每帧 3 字节：0xAA 数据 0x55；颜色 1红 2黄 3绿 0灭，数字 0x20+n */

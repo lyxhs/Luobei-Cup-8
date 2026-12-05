@@ -13,9 +13,6 @@
 /* 行为参数 */
 static float s_line_vx;       /* 循迹前进速度 m/s */
 
-/* 转弯参数：_def 是 app_config.h 注入的默认值，随时可被单次转弯覆盖。
- * 每次 Task_StartTurnEx() 都会重新算一遍本次生效的 wz / time / timeout，
- * 所以某一次改过的值不会留到下一次转弯。 */
 static float s_turn_wz_def;   /* 默认角速度 rad/s */
 static float s_turn_time_def; /* 默认时长（约90°）秒 */
 static float s_turn_to_def;   /* 默认安全超时秒数 */
@@ -46,13 +43,10 @@ static int      s_circle_prev_tan = 0;  /* 上一拍是否为分开图案（做�
 static uint8_t  s_circle_splits = 0U;   /* 当前阶段已数到几次"分开" */
 static float    s_circle_arm_ms = 0.0f; /* 第 1 次"分开"之后累计的毫秒数（假分开超时用） */
 static float    s_circle_ms = 0.0f;     /* 进入 RUN 之后累计的毫秒数 */
-/* 注意：原地转弯期间扫到的"分开"图案一律不计。
- * 原地旋转时车没有前进，传感器是在同一位置来回扫，容易刷出假边沿；
- * 把它记下来再补交会导致"第一个切点就停"（多记一次）。 */
-/* 出圈后再转一个直角弯就提速：进入 FINISH 时记下当时的转弯计数，
- * 之后只要计数涨了（= 转完一个弯），就把前进速度换成 finish_vx。 */
 static uint8_t  s_boost_done = 0U;
 static uint16_t s_boost_base = 0U;
+
+static int min_time = -1;
 
 /* 原地保持（红绿灯停车）：1 = 冻结状态机，输出零速度 */
 static uint8_t  s_hold = 0U;
@@ -153,7 +147,7 @@ static void Task_Circle_Tick(float dt, int tangent_edge) {
         if (s_circle_splits > 0U) {
             s_circle_arm_ms += dt * 1000.0f;
             if (s_circle_arm_ms >= s_circle_cfg.enter_timeout_ms) {
-                s_circle_splits = 0U;       /* 假分开：这么久没等到第 2 次分开，恢复正常 */
+                s_circle_splits = 0U;
                 s_circle_arm_ms = 0.0f;
                 break;
             }
@@ -273,6 +267,7 @@ static void Task_Phase_Tick(TaskGrayState_t gray) {
         }
         if (s_phase_cnt >= s_mission_cfg.confirm_n) {
             s_phase_cnt = 0U;
+            min_time = 0;
             if (s_mission_cfg.route == 1U) {
                 Task_StartTurn(1);
             } else if (s_mission_cfg.route == 3U) {
@@ -283,8 +278,11 @@ static void Task_Phase_Tick(TaskGrayState_t gray) {
         break;
 
     case TASK_PHASE_ROUTE_RUN:
+        if (min_time >= 0&&min_time < 10000) {
+            min_time+=1;
+        }
         if (s_mission_cfg.route == 1U) {
-            if (gray == TaskGray_TurnRight||BSP_Gray_MidThree()) {
+            if ((gray == TaskGray_TurnRight||BSP_Gray_MidThree())&&min_time >= 800) {
                 if (s_phase_cnt < 65535U) { s_phase_cnt++; }
             } else {
                 s_phase_cnt = 0U;
@@ -295,7 +293,7 @@ static void Task_Phase_Tick(TaskGrayState_t gray) {
                 s_phase = TASK_PHASE_CIRCLE;
                 Task_CircleReset();
             }
-        } else if (s_mission_cfg.route == 3U) {
+        } else if (s_mission_cfg.route == 3U&&min_time >= 800) {
             if (gray == TaskGray_TurnLeft) {
                 if (s_phase_cnt < 65535U) { s_phase_cnt++; }
             } else {
@@ -503,7 +501,7 @@ int Task_SetRoute(uint8_t route) {
         return -1;
     }
     if (s_phase != TASK_PHASE_ROUTE_SELECT) {
-        return -1;          /* 已经转弯了，不允许中途换路 */
+        return -1;
     }
     s_mission_cfg.route = route;
     s_phase_cnt = 0U;
