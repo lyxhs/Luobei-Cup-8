@@ -50,7 +50,7 @@ case "$1" in
 mine)
     do_stop
     echo "== 起我的：$MINE =="
-    cd /root && nohup python3 "$MINE" > /tmp/mine.log 2>&1 &
+    cd /root && nohup python3 -u "$MINE" > /tmp/mine.log 2>&1 &
     sleep 8
     echo "--- /tmp/mine.log（前 12 行）---"
     tail -12 /tmp/mine.log
@@ -58,7 +58,7 @@ mine)
 web)
     do_stop
     echo "== 起队里的：$WEB =="
-    cd /root && nohup python3 "$WEB" > /tmp/web.log 2>&1 &
+    cd /root && nohup python3 -u "$WEB" > /tmp/web.log 2>&1 &
     sleep 8
     echo "--- /tmp/web.log（前 12 行）---"
     tail -12 /tmp/web.log

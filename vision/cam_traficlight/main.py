@@ -371,6 +371,7 @@ def encode_objs(objs):
 # ============================================================
 _last_seen_ms = 0             # 最后一次判出颜色的时刻
 _send_code    = MainUart.OFF  # 当前要发给主控的码
+_frame_cnt    = 0             # 帧计数，只用于心跳日志
 
 while not app.need_exit():
 
@@ -426,3 +427,8 @@ while not app.need_exit():
 
     # ---- 6. 显示画面 ----
     dis.show(img)
+
+    # ---- 7. 心跳日志：每 50 帧一行，ssh 里能确认程序还活着、串口在发什么 ----
+    _frame_cnt += 1
+    if _frame_cnt % 50 == 0:
+        print(f"[运行] {_frame_cnt} 帧，颜色码=0x{_send_code:02X}，本帧目标 {len(objs)} 个")
