@@ -93,6 +93,8 @@
 #define CFG_VISION_COLOR_STABLE_MS 250    /* 颜色保持不变多久才认（防单帧误判） */
 #define CFG_VISION_ALIVE_MS       1500    /* 多久没收到帧就认为视觉掉线（仅观测） */
 #define CFG_VISION_LIGHT_ENABLE   1       /* 1 = 红绿灯闸门生效；0 = 完全忽略颜色 */
+#define CFG_VISION_DEBUG          1       /* 1 = 台架联调：强制待机，绿灯慢速走、红/黄停；比赛必须改 0 */
+#define CFG_VISION_DEBUG_VX       0.12f   /* 台架绿灯前进速度 m/s */
 
 /* ==================== 13. 舵机（bsp_servo）==================== */
 #define CFG_SERVO_SWEEP_TEST      1       /* 1 = 1 号舵机 30°/150° 来回摆，自检用；接入机构后改 0 */
