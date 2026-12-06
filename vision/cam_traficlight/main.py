@@ -58,6 +58,10 @@ UART_BAUD        = 115200        # 必须和 STM32 huart2 一致（bsp_vision_ua
 SEND_INTERVAL_MS = 500           # 重发间隔 → 2Hz；验收要求「每 500ms 一帧」
 OFF_HOLD_MS      = 300           # 丢目标后等这么久再报「灭」，防止单帧漏检闪灭
 
+# ---------- 远程抓图（调参用）----------
+SNAP_FLAG = "/tmp/snap.flag"     # ssh 里 touch 一下这个文件，程序就存一张当前画面
+SNAP_PATH = "/tmp/snap.jpg"      # 存到这儿，再 scp 回电脑看
+
 
 # ============================================================
 #  二、颜色判断模块（独立的一块，不想要可以整段删掉）
@@ -295,7 +299,7 @@ class MainUart:
             print("[串口] 颜色不会发给主控，但程序继续运行")
 
     def send_code(self, code):
-        """发一帧灯色（CMD 0x22），内部做 10Hz 节流"""
+        """发一帧灯色（CMD 0x22），内部按 SEND_INTERVAL_MS 节流（现为 500ms = 2Hz）"""
         if not self.enable or self.ser is None:
             return
         now_ms = int(pytime.time() * 1000)
@@ -427,6 +431,16 @@ while not app.need_exit():
 
     # ---- 6. 显示画面 ----
     dis.show(img)
+
+    # ---- 6.5 远程抓图：ssh 里 touch /tmp/snap.flag，就把当前帧存成 jpg ----
+    #      调阈值、看现场都靠它，不用 MaixVision、不用停程序
+    if os.path.exists(SNAP_FLAG):
+        try:
+            os.remove(SNAP_FLAG)
+            img.save(SNAP_PATH)
+            print(f"[快照] 已保存 {SNAP_PATH}")
+        except Exception as e:
+            print("[快照] 失败:", e)
 
     # ---- 7. 心跳日志：每 50 帧一行，ssh 里能确认程序还活着、串口在发什么 ----
     _frame_cnt += 1
