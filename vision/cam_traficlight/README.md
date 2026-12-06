@@ -90,6 +90,36 @@ HSV 阈值在 `ColorJudge.__init__` 里（`v_highlight` / `s_min` / `h_red` / `h
    需要在电控侧加 `HAL_GetTick() - last_rx > 300 → 置 0xFF`。
 3. **验证集太小**（9 张）：val_acc = 1.0 说明不了现场泛化，换场地/光照前建议补样本重训。
 
+## 与队里数字识别程序共存（同一台相机）
+
+相机同一时间只能有一个进程用，切之前必须停干净，**别用 `kill -9`**（会让 VI 卡死，只能断电）。
+
+设备上放两个入口：
+
+| 谁 | 路径 | 协议 |
+|---|---|---|
+| 本程序（红绿灯） | `/root/mine_main.py` | `AA 55 LEN CMD DATA CRC8` |
+| 队里数字识别 | `/root/web_test.py` | `AA <code> 55`（旧） |
+
+用 `tools/vision_switch.sh` 切换：
+
+```bash
+scp tools/vision_switch.sh root@10.182.88.1:/root/
+ssh root@10.182.88.1 "sh /root/vision_switch.sh mine"    # 起本程序
+ssh root@10.182.88.1 "sh /root/vision_switch.sh web"     # 起数字识别
+ssh root@10.182.88.1 "sh /root/vision_switch.sh status"  # 看谁在跑
+```
+
+开机自启的两项要先关掉，否则会抢相机：
+
+```bash
+mv /etc/init.d/S99web_test /etc/init.d/S99web_test.off      # 关掉数字识别自启
+mv /etc/init.d/S98timelapse /etc/init.d/S98timelapse.off    # 关掉定时拍照
+# 要恢复就把 .off 去掉
+```
+
+日志：`/tmp/mine.log`、`/tmp/web.log`。
+
 ## 版本记录
 
 | 版本 | 模型 | 说明 |
