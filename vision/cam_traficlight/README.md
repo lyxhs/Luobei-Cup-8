@@ -50,7 +50,7 @@ python3 main.py
 | 帧格式 | `AA 55 LEN CMD DATA CRC8`（本例共 5 字节） |
 | 命令字 | `CMD = 0x22`（红绿灯），`LEN = 0x01`（1 字节数据） |
 | 校验 | CRC8，多项式 `0x07`、初值 `0x00`，覆盖 `LEN + CMD + DATA` |
-| 频率 | 10 Hz（`SEND_INTERVAL_MS = 100`） |
+| 频率 | 2 Hz（`SEND_INTERVAL_MS = 500`）；**没灯也照发 `00`，不能停发** |
 
 | DATA | 含义 |
 |---|---|

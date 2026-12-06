@@ -54,9 +54,9 @@ ENABLE_COLOR_JUDGE = True    # 👈 总开关：不想用颜色判断就改成 F
 # ---------- 主控串口（协议见电控 bsp_vision_uart.c）----------
 ENABLE_UART      = True          # 不想发串口就改成 False
 UART_DEV         = "/dev/ttyS1"  # 电控接这个；ttyS0 被 MaixVision 占着，别用
-UART_BAUD        = 115200        # 必须和 STM32 huart1 一致
-SEND_INTERVAL_MS = 100           # 最小发送间隔 → 10Hz
-OFF_HOLD_MS      = 300           # 丢目标后保持多久再报「灭」
+UART_BAUD        = 115200        # 必须和 STM32 huart2 一致（bsp_vision_uart.c）
+SEND_INTERVAL_MS = 500           # 重发间隔 → 2Hz；验收要求「每 500ms 一帧」
+OFF_HOLD_MS      = 300           # 丢目标后等这么久再报「灭」，防止单帧漏检闪灭
 
 
 # ============================================================
