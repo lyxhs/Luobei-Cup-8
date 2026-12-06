@@ -10,8 +10,13 @@
 #      保持 ENABLE_COLOR_JUDGE = True 且 ENABLE_UART = True
 #      确认 UART_DEV 填的是你接线的那个串口（默认 /dev/ttyS1）
 #
-#   串口协议（和电控 bsp_vision_uart.c 对齐）：
-#      0xAA <code> 0x55       code: 00灭 01红 02黄 03绿
+#   串口协议（和电控 bsp/bsp_vision_uart.c 对齐，2026-12 改版）：
+#      帧格式：AA 55 LEN CMD DATA CRC8
+#          · LEN  = DATA 的字节数（这里是 1）
+#          · CMD  = 0x22（红绿灯），DATA 1 字节
+#          · CRC8 = 多项式 0x07、初值 0x00，覆盖 LEN + CMD + DATA
+#      灯色编码：00 灭 / 01 红 / 02 绿 / 03 黄
+#      ⚠ 注意绿灯是 02、黄灯是 03 —— 跟老版「黄 02 绿 03」正好反过来
 #      10Hz 发送；没有目标时保持 300ms 再报 00，防止乱跳
 # ============================================================
 
@@ -229,16 +234,46 @@ class ColorJudge:
 # ============================================================
 class MainUart:
     """
-    协议（对应电控 bsp/bsp_vision_uart.c）：
-        0xAA <code> 0x55        3 字节一帧
-        code: 0x00 灭 / 0x01 红 / 0x02 黄 / 0x03 绿
-    注意：颜色必须按「名字」查表，不能拿 YOLO 的 class_id 直接发。
-          333606 的类别顺序是 green=0 / red=1 / yellow=2，
-          跟协议里的 红=1 / 黄=2 / 绿=3 完全对不上，直接发会红绿互换。
+    协议（对应电控 bsp/bsp_vision_uart.c，2026-12 改版）：
+
+        帧格式：  AA   55   LEN   CMD   DATA...   CRC8
+                 帧头  帧头  长度  命令  数据     校验
+                 定长 1 字节，LEN 只算 DATA，不含 CMD 和 CRC
+
+        本例： LEN=1、CMD=0x22（红绿灯）、DATA=灯色
+               DATA: 0x00 灭 / 0x01 红 / 0x02 绿 / 0x03 黄
+        校验： CRC8，多项式 0x07，初值 0x00，只算 LEN+CMD+DATA
+
+    注意 1：颜色必须按「名字」查表，不能拿 YOLO 的 class_id 直接发。
+            333606 的类别顺序是 green=0 / red=1 / yellow=2，
+            跟协议里的 红=1 / 绿=2 / 黄=3 完全对不上，直接发会串色。
+    注意 2：绿灯是 02、黄灯是 03（老版是黄 02、绿 03），改协议时最容易踩。
     """
 
-    CODE = {"red": 0x01, "yellow": 0x02, "green": 0x03}
+    CMD_LIGHT = 0x22                                  # 命令字：红绿灯
+    CODE = {"red": 0x01, "green": 0x02, "yellow": 0x03}
     OFF  = 0x00
+
+    @staticmethod
+    def crc8(data):
+        """CRC8：多项式 0x07、初值 0x00、不反转、不异或。
+        必须和电控 Vision_Crc8Byte() 完全一致，否则对面每帧都校验失败。"""
+        crc = 0x00
+        for b in data:
+            crc ^= b
+            for _ in range(8):
+                if crc & 0x80:
+                    crc = ((crc << 1) ^ 0x07) & 0xFF
+                else:
+                    crc = (crc << 1) & 0xFF
+        return crc
+
+    @classmethod
+    def build_frame(cls, cmd, data):
+        """把 CMD + DATA 打包成一帧：AA 55 LEN CMD DATA CRC8"""
+        data = bytes(data)
+        payload = bytes([len(data), cmd]) + data   # LEN 只数 DATA
+        return b"\xAA\x55" + payload + bytes([cls.crc8(payload)])
 
     def __init__(self, dev=UART_DEV, baud=UART_BAUD, enable=ENABLE_UART):
         self.enable = enable
@@ -260,15 +295,16 @@ class MainUart:
             print("[串口] 颜色不会发给主控，但程序继续运行")
 
     def send_code(self, code):
-        """发一帧 0xAA <code> 0x55，内部做 10Hz 节流"""
+        """发一帧灯色（CMD 0x22），内部做 10Hz 节流"""
         if not self.enable or self.ser is None:
             return
         now_ms = int(pytime.time() * 1000)
         if now_ms - self._last_tx_ms < SEND_INTERVAL_MS:
             return
         self._last_tx_ms = now_ms
+        frame = self.build_frame(self.CMD_LIGHT, [code & 0xFF])
         try:
-            self.ser.write(bytes([0xAA, code & 0xFF, 0x55]))
+            self.ser.write(frame)
             self._tx_error = False
         except Exception as e:
             if not self._tx_error:      # 只报一次，避免刷屏
@@ -375,9 +411,10 @@ while not app.need_exit():
                 if best_color is None or obj.score > best_color[1]:
                     best_color = (color, obj.score)
 
-    # ---- 5. 串口发给主控：0xAA <code> 0x55 ----
+    # ---- 5. 串口发给主控：AA 55 01 22 <code> <crc> ----
     #      判出颜色就发；没有目标时先保持 OFF_HOLD_MS，再报 0x00（灭），
     #      避免单帧漏检让颜色在「红 / 灭」之间乱跳。
+    #      CODE 已按新协议排好：红 01 / 绿 02 / 黄 03。
     if ENABLE_UART and ENABLE_COLOR_JUDGE:
         now_ms = int(pytime.time() * 1000)
         if best_color is not None:
