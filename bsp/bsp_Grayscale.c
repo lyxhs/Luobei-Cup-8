@@ -10,8 +10,8 @@ static int s_turn_count = 0;
 
 static float Weight[5];
 
-static const float s_weight_circle_ls[5] = { 1.2f, 1.0f, 0.0f, -0.33f, -1.0f };
-static const float s_weight_circle[5]    = { 5.0f, 2.0f,  0.0f, -1.0f,   -1.0f };
+static const float s_weight_circle_ls[5] = { 1.2f, 1.0f, 0.0f, -0.33f, -0.5f };
+static const float s_weight_circle[5]    = { 3.0f, 1.5f,  0.0f, -1.2f,   -1.0f };
 
 static GPIO_TypeDef * const s_port[5] =
 {
@@ -23,11 +23,11 @@ static const uint16_t s_pin[5] =
 };
 
 void BSP_Gray_Init(void) {
-    Weight[0] = 3.5f;
-    Weight[1] = 1.2f;
+    Weight[0] = 4.0f;
+    Weight[1] = 1.5f;
     Weight[2] = 0;
-    Weight[3] = -1.2f;
-    Weight[4] = -3.5f;
+    Weight[3] = -1.5f;
+    Weight[4] = -4.0f;
 }
 
 static void BSP_Gray_ReadMask(void) {

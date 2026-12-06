@@ -119,6 +119,8 @@ void Motor_Init(void) {
     Imu_GyrId_Val = (int)imu_id.gyro_id;
 
     Servo_Init();                     /* 探测舵机 ID 1~4 并读模式 */
+    Servo_SetAngle(2u,135.0f,2000);
+    //Servo_SetAngle(4u,135.0f,2000);
 }
 
 void Motor_Running(void) {
@@ -232,13 +234,7 @@ void Tracking_Motion(void) {
     Servo_Task();                     /* 舵机指令队列 */
 #if CFG_SERVO_SWEEP_TEST
     {   /* 自检：1 号 30°/150° 来回摆，确认通路 */
-        static uint32_t s_sweep_ms;
-        static uint8_t  s_sweep_dir = 1u;
-        if ((uint32_t)(HAL_GetTick() - s_sweep_ms) >= 1500u) {
-            s_sweep_ms = HAL_GetTick();
-            (void)Servo_SetAngle(1u, s_sweep_dir ? 150.0f : 30.0f, 600u);
-            s_sweep_dir = (uint8_t)(!s_sweep_dir);
-        }
+
     }
 #endif
     RcLinkData_t rc = BSP_Rc_Get();
