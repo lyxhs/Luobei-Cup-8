@@ -84,6 +84,7 @@
 #define CFG_RC_WZ_MAX            2.00f    /* 手动模式满杆自转角速度 rad/s */
 #define CFG_RC_TAKEOVER_TH       80       /* 摇杆推过这个幅度就切成手动模式 */
 #define CFG_RC_TAKEBACK_MS       10000     /* 摇杆回中保持这么久自动交回循迹 */
+#define CFG_RC_LOST_STOP_MS       800      /* 失联后停车多久转回自动循迹（0 = 立即回自动） */
 
 /* ==================== 12. 视觉（红绿灯 + 号码牌）==================== */
 /* 视觉每帧 3 字节：0xAA 数据 0x55；颜色 1红 2黄 3绿 0灭，数字 0x20+n */
@@ -92,5 +93,8 @@
 #define CFG_VISION_COLOR_STABLE_MS 250    /* 颜色保持不变多久才认（防单帧误判） */
 #define CFG_VISION_ALIVE_MS       1500    /* 多久没收到帧就认为视觉掉线（仅观测） */
 #define CFG_VISION_LIGHT_ENABLE   1       /* 1 = 红绿灯闸门生效；0 = 完全忽略颜色 */
+
+/* ==================== 13. 舵机（bsp_servo）==================== */
+#define CFG_SERVO_SWEEP_TEST      1       /* 1 = 1 号舵机 30°/150° 来回摆，自检用；接入机构后改 0 */
 
 #endif //APPLICATION_APP_CONFIG_H

@@ -14,6 +14,7 @@
 #include "components_vision.h"   /* 视觉防抖 + 选路判断 */
 #include "bsp_rc_link.h"          /* LoRa 遥控接收 */
 #include "bsp_imu.h"              /* BMI088 陀螺仪（转弯角度闭环） */
+#include "bsp_servo.h"            /* 总线舵机 */
 #include "components_Task.h"      /* 循迹/转弯状态机（components 层，参数经 Task_Init 注入） */
 #include "components_ramp.h"      /* 目标速度限加速度（切回循迹链路时用） */
 #include "components_filter.h"    /* 转速反馈低通（Kd 非 0 的前提） */
@@ -116,6 +117,8 @@ void Motor_Init(void) {
     ImuId_t imu_id = BSP_IMU_ReadId();
     Imu_AccId_Val = (int)imu_id.acc_id;
     Imu_GyrId_Val = (int)imu_id.gyro_id;
+
+    Servo_Init();                     /* 探测舵机 ID 1~4 并读模式 */
 }
 
 void Motor_Running(void) {
@@ -136,12 +139,12 @@ static uint8_t Rc_EffectiveMode(RcLinkData_t rc) {
     static uint8_t s_effective = RC_MODE_AUTO;
     static uint8_t s_stick_manual = 0;
     static uint32_t s_center_since = 0;
-    static uint8_t s_ever_alive = 0;
+    static uint32_t s_lost_since = 0;
 
     if (rc.alive != 0u) {
-        s_ever_alive = 1;
+        s_lost_since = 0;
         if (rc.mode_seen != 0u) {
-            s_effective = rc.mode;
+            s_effective = rc.mode;                 /* 收到模式帧就以帧为准 */
         } else {
             int32_t stick2 = (int32_t)rc.vx * rc.vx
                            + (int32_t)rc.vy * rc.vy
@@ -161,6 +164,20 @@ static uint8_t Rc_EffectiveMode(RcLinkData_t rc) {
             }
             s_effective = s_stick_manual ? RC_MODE_MANUAL : RC_MODE_AUTO;
         }
+        return s_effective;
+    }
+
+    /* 失联：先停车，宽限期过后回自动循迹 */
+    if (s_lost_since == 0u) {
+        s_lost_since = HAL_GetTick();
+        if (s_lost_since == 0u) {
+            s_lost_since = 1u;
+        }
+    }
+    if ((HAL_GetTick() - s_lost_since) >= CFG_RC_LOST_STOP_MS) {
+        s_effective = RC_MODE_AUTO;
+    } else {
+        s_effective = RC_MODE_STANDBY;
     }
     return s_effective;
 }
@@ -212,6 +229,18 @@ void Tracking_Motion(void) {
     Gray_Weight_Val = BSP_Gray_Weight(Task_GetWeightMode());
     Gray_Turn_Count_Val = BSP_Gray_TurnCountGet();
     BSP_Rc_Task();
+    Servo_Task();                     /* 舵机指令队列 */
+#if CFG_SERVO_SWEEP_TEST
+    {   /* 自检：1 号 30°/150° 来回摆，确认通路 */
+        static uint32_t s_sweep_ms;
+        static uint8_t  s_sweep_dir = 1u;
+        if ((uint32_t)(HAL_GetTick() - s_sweep_ms) >= 1500u) {
+            s_sweep_ms = HAL_GetTick();
+            (void)Servo_SetAngle(1u, s_sweep_dir ? 150.0f : 30.0f, 600u);
+            s_sweep_dir = (uint8_t)(!s_sweep_dir);
+        }
+    }
+#endif
     RcLinkData_t rc = BSP_Rc_Get();
     Rc_Alive_Val = (int)rc.alive;
     Rc_Mode_Val = (int)rc.mode;
