@@ -247,6 +247,9 @@ void Tracking_Motion(void) {
     Rc_Frames_Val = rc.frames;
     Rc_CrcErr_Val = rc.crc_err;
     uint8_t rc_mode = Rc_EffectiveMode(rc);
+#if CFG_VISION_DEBUG
+    rc_mode = RC_MODE_STANDBY;        /* 台架模式：不看遥控，只跟红绿灯 */
+#endif
     static uint8_t s_prev_rc_mode = RC_MODE_AUTO;
 
     BodyVel_t target = { 0.0f, 0.0f, 0.0f };
@@ -277,7 +280,17 @@ void Tracking_Motion(void) {
         target.wz = (float)rc.w  * CFG_RC_WZ_MAX / (float)CFG_RC_STICK_MAX;
     } else {
         Task_SetHold(0U);
+#if CFG_VISION_DEBUG
+        /* 台架：绿灯慢速前进，红/黄/灭停 */
+        if (vis.color == VISION_COLOR_GREEN) {
+            target.vx = CFG_VISION_DEBUG_VX;
+            Light_Hold_Val = 0;
+        } else {
+            Light_Hold_Val = (vis.color == VISION_COLOR_NONE) ? 0 : 1;
+        }
+#else
         Light_Hold_Val = 0;
+#endif
     }
     s_prev_rc_mode = rc_mode;
 
