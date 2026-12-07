@@ -123,9 +123,17 @@ GATE_MIN_DOTS = 4
 GATE_MIN_SIM = 2
 GATE_BIG_RATIO = 0.02
 GATE_BIG_SIDE = 0.35
+# 大小闸门：牌在画面里太小就别猜。远距离下 1 和 2 只差几个像素的灰边，模型必然乱跳，
+# 宁可发 00 让车知道"没看清"。60 像素≈画面宽度十分之一，可按现场改 SIGN_MIN_W。
+SIGN_MIN_W = int(os.environ.get("SIGN_MIN_W", "60"))
 gate_stat = {"gated": 0, "scene": None}
-lock_stat = {"dots": 0, "box": None}
+lock_stat = {"dots": 0, "box": None, "w": 0}
 last_lock = None
+
+def size_gate():
+    # 锁到了牌但太小 → 不猜；压根没锁到（w=0）交给空场景闸门判，不在这里拦。
+    w = lock_stat.get("w") or 0
+    return (w < SIGN_MIN_W) if w > 0 else False, w
 
 def scene_gate(img):
     W, H = img.width(), img.height()
@@ -250,6 +258,7 @@ def two_view_top(img, allow_roi=True):
             box, info = signlock.detect(img)
             lock_stat["dots"] = info.get("dots", 0)
             lock_stat["box"] = box
+            lock_stat["w"] = box[2] if box else 0
         except Exception:
             box = None
     if box is None:
@@ -440,6 +449,11 @@ def analyze(use_roi=True):
         small = last
     light, lights = lights_of(small, last.width(), last.height())
     g_ok, scene = scene_gate(last)
+    too_small, sign_w = size_gate()
+    if too_small:
+        g_ok = False
+    scene = dict(scene or {})
+    scene["w"] = sign_w
     gate_stat["scene"] = scene
     auto_state["scene"] = scene
     if not g_ok:
@@ -452,6 +466,7 @@ def analyze(use_roi=True):
         "light": light,
         "agree": agree,
         "gated": not g_ok,
+        "small": too_small,
         "scene": scene,
         "ms": int((pytime.time() - t0) * 1000),
         "roi": box is not None,
@@ -531,7 +546,7 @@ let tick=0;
 setInterval(async()=>{ if(document.hidden || ++tick%8) return;
   try{ const s=await(await fetch("/serial",{cache:"no-store"})).json();
     const sc=s.scene||{};
-    const flags=(s.gated?" · 空场景拦截":"")+(sc.dots!==undefined?" · 亮点 "+sc.dots:"")+(s.agree===false?" · 两路不一致":"")+(s.prob!==null&&s.prob!==undefined?" · "+s.prob.toFixed(2):"");
+    const flags=(s.gated?" · "+(s.small?"牌太小，未发送":"空场景拦截"):"")+(sc.dots!==undefined?" · 亮点 "+sc.dots:"")+(sc.w?" · 牌宽 "+sc.w+"px":"")+(s.agree===false?" · 两路不一致":"")+(s.prob!==null&&s.prob!==undefined?" · "+s.prob.toFixed(2):"");
     $("stat").textContent=`已发 ${s.sent} 帧 · 拒识 ${s.rejected} · 空场景 ${s.gated} · 难例 ${s.hard}${flags}`;
   }catch(e){}
 },400);
@@ -543,7 +558,7 @@ function render(r){
   const names=[["RED","红"],["YELLOW","黄"],["GREEN","绿"]];
   $("lights").innerHTML = names.map(([k,c])=>{const a=r.lights[k].area;return `<div class="row"><span class="${a?"":"muted"}" style="${a?"color:#f4a261;font-weight:600":""}">${c} ${k}</span><span>${a}</span></div>`;}).join("");
   $("lightBest").textContent = r.light ? "当前判定："+r.light : "当前：无";
-  $("cost").textContent = "耗时 "+r.ms+" ms · "+r.frames+" 帧"+(r.roi?" · ROI":"")+(r.gated?" · 空场景，未发送":"");
+  $("cost").textContent = "耗时 "+r.ms+" ms · "+r.frames+" 帧"+(r.roi?" · ROI":"")+(r.gated?(r.small?" · 牌太小，未发送":" · 空场景，未发送"):"");
   $("counts").textContent = "1:"+r.counts["1"]+"  2:"+r.counts["2"]+"  3:"+r.counts["3"];
 }
 async function snap(){
@@ -648,6 +663,8 @@ def handle(conn):
                              "light": DEC.light, "digit": DEC.digit,
                              "rejected": DEC.rejected,
                              "gated": gate_stat["gated"],
+                             "small": size_gate()[0],
+                             "min_w": SIGN_MIN_W,
                              "scene": gate_stat["scene"],
                              "agree": auto_state.get("agree"),
                              "prob": auto_state.get("prob"),
@@ -740,6 +757,11 @@ def auto_loop():
             if n % AUTO_DIGIT_EVERY == 0:
                 top, digit, prob, agree = digit_once(img)
                 ok, scene = scene_gate(img)
+                too_small, sign_w = size_gate()
+                if too_small:
+                    ok = False
+                scene = dict(scene or {})
+                scene["w"] = sign_w
                 gate_stat["scene"] = scene
                 auto_state["scene"] = scene
                 if ok:
