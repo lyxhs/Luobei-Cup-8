@@ -1,0 +1,24 @@
+#!/bin/sh
+# /etc/init.d/S98timelapse - 开机拉起长时间采样（每 10 分钟一帧）
+case "$1" in
+  start)
+    if [ -f /tmp/timelapse.pid ] && kill -0 "$(cat /tmp/timelapse.pid)" 2>/dev/null; then
+      echo "timelapse already running"
+      exit 0
+    fi
+    sleep 45
+    setsid python3 /root/timelapse.py >> /tmp/timelapse.log 2>&1 < /dev/null &
+    echo $! > /tmp/timelapse.pid
+    echo "timelapse started"
+    ;;
+  stop)
+    if [ -f /tmp/timelapse.pid ]; then
+      kill "$(cat /tmp/timelapse.pid)" 2>/dev/null
+      rm -f /tmp/timelapse.pid
+    fi
+    echo "timelapse stopped"
+    ;;
+  *)
+    echo "usage: $0 {start|stop}"
+    ;;
+esac
