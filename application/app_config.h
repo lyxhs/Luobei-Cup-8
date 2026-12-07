@@ -44,15 +44,32 @@
 #define CFG_SPEED_LPF_HZ         25.0f    /* 转速反馈低通滤波截止频率 Hz，滤掉测速毛刺 */
 
 /* ==================== 7. 接线校准 ==================== */
-/* 轮子编号 FL/FR/RL/RR=0..3 -> bsp 电机编号，装车后按实物填 */
-#define CFG_MAP_FL               0        /* 左前轮对应几号电机 */
-#define CFG_MAP_FR               1        /* 右前轮对应几号电机 */
-#define CFG_MAP_RL               2        /* 左后轮对应几号电机 */
-#define CFG_MAP_RR               3        /* 右后轮对应几号电机 */
+/* 轮位 -> bsp 电机编号。按 PCB 丝印（俯视，USB-C 在左，灰度条在车头）：
+ *
+ *        CN5 = M4（左上）      CN2 = M2（右上）
+ *        CN4 = M3（左下）      CN3 = M1（右下）
+ *
+ * 即右边是 M1/M2，左边是 M3/M4，和 mecanum 的 FL/FR/RL/RR 下标不是同一个顺序，
+ * 必须经过这层映射，否则转向会反（闭环变正反馈，车原地打转）。
+ * 注：目前横移 vy 恒为 0（CFG_RC_VY_MAX=0），前/后怎么分不影响结果；
+ *     以后启用横移时需要再核对前后。 */
+#define CFG_MAP_FL               2        /* 左前 = M3 */
+#define CFG_MAP_FR               0        /* 右前 = M1 */
+#define CFG_MAP_RL               3        /* 左后 = M4 */
+#define CFG_MAP_RR               1        /* 右后 = M2 */
 
-/* 方向/编码器取反掩码：bit0=M1(FL) bit1=M2(RL) bit2=M3(FR) bit3=M4(RR)，装反了改这里 */
+/* 方向/编码器取反掩码：bit0=M1 bit1=M2 bit2=M3 bit3=M4，装反了改这里。
+ *
+ * PCB 上右侧电机（M1=右后 CN3、M2=右前 CN2）是镜像安装的，
+ * 电机线和编码器 A/B 相对左侧都反了，所以这两路要**驱动和编码同时取反**：
+ *   M1/M2：驱动 0、编码 0 → 轮子稳稳地倒转（PID 以为到位了，不会狂转）
+ *   M1/M2：驱动 1、编码 0 → 正反馈，狂转
+ *   M1/M2：驱动 1、编码 1 → 正常正转、闭环稳定
+ *
+ * **这两个掩码一定要成对改**：只改一个就变成正反馈，表现是轮子不受控地狂转。
+ * 标定方法：先只改驱动位，看轮子是不是正转；如果转了但速度失控，再把编码位一起置上。 */
 #define CFG_DRIVE_INVERT_MASK    0x03
-#define CFG_ENC_INVERT_MASK      0x08
+#define CFG_ENC_INVERT_MASK      0x03
 
 /* ==================== 8. 行为状态机参数 ==================== */
 #define CFG_LINE_VX              0.17f    /* 循迹时小车往前跑的速度 m/s */
@@ -75,6 +92,8 @@
 /* ==================== 10. 路线选择（任务阶段机）==================== */
 /* 路线号 1=右转 2=直行 3=左转（进选路区后按它走） */
 #define CFG_ROUTE_CONFIRM_N  3    /* 路口标记要连续看到几拍才认（防压线抖动误判） */
+#define CFG_ROUTE_DEFAULT    3    /* 号码牌没识别出来时的回退路线（1右 2直 3左） */
+#define CFG_ROUTE_WAIT_MS    3000 /* 发车后最多等号码牌多久，超时按回退路线走 */
 #define CFG_FINISH_VX        0.4f /* 出圈再转完直角弯后巡航的速度 m/s，0=不提速 */
 
 /* ==================== 11. 遥控（LoRa，bsp_rc_link）==================== */
@@ -87,13 +106,13 @@
 #define CFG_RC_LOST_STOP_MS       800      /* 失联后停车多久转回自动循迹（0 = 立即回自动） */
 
 /* ==================== 12. 视觉（红绿灯 + 号码牌）==================== */
-/* 视觉每帧 3 字节：0xAA 数据 0x55；颜色 1红 2黄 3绿 0灭，数字 0x20+n */
-#define CFG_VISION_ROUTE_ENABLE   1       /* 1 = 用号码牌数字自动选路；0 = 只用 CFG_ROUTE */
+/* 视觉每帧 3 字节：0xAA 数据 0x55；颜色 1红 2绿 3黄 0灭，数字 1~9 */
+#define CFG_VISION_ROUTE_ENABLE   1       /* 1 = 用号码牌数字自动选路；0 = 只用 CFG_ROUTE_DEFAULT */
 #define CFG_VISION_DIGIT_STABLE_MS 200    /* 数字保持不变多久才认 */
 #define CFG_VISION_COLOR_STABLE_MS 250    /* 颜色保持不变多久才认（防单帧误判） */
 #define CFG_VISION_ALIVE_MS       1500    /* 多久没收到帧就认为视觉掉线（仅观测） */
 #define CFG_VISION_LIGHT_ENABLE   1       /* 1 = 红绿灯闸门生效；0 = 完全忽略颜色 */
-#define CFG_VISION_DEBUG          1       /* 1 = 台架联调：强制待机，绿灯慢速走、红/黄停；比赛必须改 0 */
+#define CFG_VISION_DEBUG          0       /* 1 = 台架联调：强制待机，绿灯慢速走、红/黄停；比赛必须改 0 */
 #define CFG_VISION_DEBUG_VX       0.12f   /* 台架绿灯前进速度 m/s */
 
 /* ==================== 13. 舵机（bsp_servo）==================== */

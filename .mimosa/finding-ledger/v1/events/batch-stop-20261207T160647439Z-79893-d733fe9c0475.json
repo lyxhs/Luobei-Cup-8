@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "mimosa-finding-ledger-batch/v1",
+  "batchId": "stop-20261207T160647439Z-79893-d733fe9c0475",
+  "runId": "20261207T160647439Z-79893-d733fe9c0475",
+  "runStatus": "completed",
+  "coverage": {
+    "status": "complete",
+    "reasons": []
+  },
+  "source": {
+    "component": "zcode-hook",
+    "operationId": "Stop"
+  },
+  "revision": "82f4349e0cc8bae3f407b53980b75b8386735b6b",
+  "diffHash": "55636c9a0c1d9bc03583d0b843b9b5310fdf1093e243df9f6ae17ce8ab37f1ca",
+  "rulesVersion": "unavailable",
+  "sessionHash": "36cb7a13ef44a011bb16a67078c237f6486f96fc76abf0cd3d0ffde7a58f816f",
+  "reportRef": ".mimosa/reports/task-review-sess_78d1b03c-17a5-40f2-937a-3dc64dac537d-20261207T160647439Z-79893-d733fe9c0475.json",
+  "events": [],
+  "observedFindingIds": [],
+  "verifiedFiles": [
+    {
+      "file": "application/app_config.h",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "application/Motion.c",
+      "direct": "complete",
+      "projectContext": "partial"
+    }
+  ],
+  "recordedAt": "2026-12-07T16:06:47.792Z"
+}

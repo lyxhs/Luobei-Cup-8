@@ -14,8 +14,12 @@
  *          | M3   | PB10 TIM2_CH3  | PB11 TIM2_CH4  | PA1  A3  | PA0  B3  | TIM5         |
  *          | M4   | PA15 TIM2_CH1  | PB3  TIM2_CH2  | PB7  A4  | PB6  B4  | TIM4         |
  *
- *          AT8236：IN1/IN2 双 PWM。IN1=H/IN2=L 正转，IN1=L/IN2=H 反转，
- *          两路同时低 = 惰行，两路同时高 = 短路制动（固件不会输出这种状态）。
+ *          AT8236：IN1/IN2 是两路独立的半桥输入，**IN1 必须常高或常低，PWM 只能给 IN2**。
+ *            正转：IN1 = 恒高（CCR = ARR+1），IN2 = PWM，占空比 (100 - 驱动百分比)
+ *            反转：IN1 = 恒低（CCR = 0），    IN2 = PWM，占空比 驱动百分比
+ *            停止：IN1 = 0，IN2 = 0（惰行）
+ *          不能把 IN1 也打成 PWM：那样每个 PWM 周期都会出现 IN1=IN2=0 的待机态，
+ *          10 kHz 下电机只会抖动甚至完全不转（这是旧版驱动的 bug）。
  *          TIM8 是高级定时器，启动 PWM 后必须开 MOE。
   *
   *          使用顺序（应用层）：
@@ -64,10 +68,10 @@ extern "C" {
   */
 typedef enum
 {
-    BSP_MOTOR_1 = 0,        /**< M1：IN1 PC8 / IN2 PC9（TIM8_CH3/4），编码器 TIM1 */
-    BSP_MOTOR_2 = 1,        /**< M2：IN1 PC6 / IN2 PC7（TIM8_CH1/2），编码器 TIM3 */
-    BSP_MOTOR_3 = 2,        /**< M3：IN1 PB10 / IN2 PB11（TIM2_CH3/4），编码器 TIM5 */
-    BSP_MOTOR_4 = 3,        /**< M4：IN1 PA15 / IN2 PB3（TIM2_CH1/2），编码器 TIM4 */
+    BSP_MOTOR_1 = 0,        /**< M1：IN1 PC8 / IN2 PC9（TIM8_CH3/4），编码器 TIM1，物理=右后 CN3 */
+    BSP_MOTOR_2 = 1,        /**< M2：IN1 PC6 / IN2 PC7（TIM8_CH1/2），编码器 TIM3，物理=右前 CN2 */
+    BSP_MOTOR_3 = 2,        /**< M3：IN1 PB10 / IN2 PB11（TIM2_CH3/4），编码器 TIM5，物理=左后 CN4 */
+    BSP_MOTOR_4 = 3,        /**< M4：IN1 PA15 / IN2 PB3（TIM2_CH1/2），编码器 TIM4，物理=左前 CN5 */
     BSP_MOTOR_COUNT = 4     /**< 电机数量 */
 } BSP_MotorId_t;
 

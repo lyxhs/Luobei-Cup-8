@@ -33,7 +33,7 @@ volatile int Vis_Digit_Val = 0;         /* 已确认的数字，0=没有 */
 volatile int Vis_Alive_Val = 0;         /* 1 = 视觉还在发数据 */
 volatile uint32_t Vis_Frames_Val = 0;   /* 累计收到的帧数 */
 volatile int Light_Hold_Val = 0;        /* 1 = 正在因红灯停车 */
-volatile int Route_Src_Val = 0;         /* 0=按配置固定路线 1=视觉选路 */
+volatile int Route_Src_Val = 0;         /* 0=等号码牌 1=按号码牌选路 2=超时按回退路线 */
 
 /* 灰度观测口 */
 volatile int Gray_Choice_Val = 0;      /* 1直 2右 3左 */
@@ -66,6 +66,17 @@ volatile int Imu_GyrId_Val = 0;            /* 陀螺仪 CHIP_ID，正常 0x0F */
 static VelRamp_t s_vel_ramp;                       /* 车体目标速度斜坡 */
 static LPF_t     s_speed_lpf[MECANUM_WHEEL_COUNT]; /* 每轮转速反馈低通 */
 
+/* 轮位 -> 电机编号。mecanum 的下标是物理轮位（左前/右前/左后/右后），
+ * 板上电机编号 M1~M4 是另一个顺序（右边=M1/M2，左边=M3/M4），
+ * 必须过这层映射，否则转向相反、闭环发散成原地打转。数值见 app_config.h。 */
+static const uint8_t s_wheel_to_motor[MECANUM_WHEEL_COUNT] =
+{
+    [MECANUM_WHEEL_FL] = CFG_MAP_FL,
+    [MECANUM_WHEEL_RL] = CFG_MAP_RL,
+    [MECANUM_WHEEL_FR] = CFG_MAP_FR,
+    [MECANUM_WHEEL_RR] = CFG_MAP_RR,
+};
+
 int choose_way = 0;
 
 static const TaskCircleCfg_t s_circle_cfg = {
@@ -78,7 +89,7 @@ static const TaskCircleCfg_t s_circle_cfg = {
 };
 
 static TaskMissionCfg_t s_mission_cfg = {
-    .route     = 1,
+    .route     = CFG_ROUTE_DEFAULT,
     .confirm_n = CFG_ROUTE_CONFIRM_N,
     .finish_vx = CFG_FINISH_VX,
 };
@@ -104,7 +115,7 @@ void Motor_Init(void) {
     Tracking_PID_Init(CFG_Tracking_PID_KP, CFG_Tracking_PID_KI);
     Task_Init(CFG_LINE_VX, CFG_TURN_WZ, CFG_TURN_TIME_S, CFG_TURN_TIMEOUT_S);  /* 状态机参数注入 */
     Circle_Cfg_Err = (Task_CircleConfig(&s_circle_cfg) != 0) ? 1 : 0;
-    choose_way = 3;
+    choose_way = CFG_ROUTE_DEFAULT;
     s_mission_cfg.route = choose_way;
     Mission_Cfg_Err = (Task_MissionConfig(&s_mission_cfg) != 0) ? 1 : 0;
     VelRamp_Init(&s_vel_ramp, CFG_ACC_LINEAR, CFG_ACC_ANGULAR);
@@ -187,6 +198,10 @@ static uint8_t Rc_EffectiveMode(RcLinkData_t rc) {
 static uint8_t Light_Gate(VisionState_t vis) {
     static uint8_t s_hold = 0;
 
+    if (vis.alive == 0u) {          /* 视觉掉线按无灯处理，不拦车 */
+        s_hold = 0;
+        return 0;
+    }
     if (CFG_VISION_LIGHT_ENABLE == 0 || Task_GetPhase() != TASK_PHASE_FINISH) {
         s_hold = 0;
         return 0;
@@ -247,21 +262,32 @@ void Tracking_Motion(void) {
     rc_mode = RC_MODE_STANDBY;        /* 台架模式：不看遥控，只跟红绿灯 */
 #endif
     static uint8_t s_prev_rc_mode = RC_MODE_AUTO;
+    static uint32_t s_route_t0 = 0;
 
     BodyVel_t target = { 0.0f, 0.0f, 0.0f };
     uint8_t light_hold = 0;
     if (rc_mode == RC_MODE_AUTO) {
         if (s_prev_rc_mode != RC_MODE_AUTO) {
             Task_Init(CFG_LINE_VX, CFG_TURN_WZ, CFG_TURN_TIME_S, CFG_TURN_TIMEOUT_S);
+            s_route_t0 = HAL_GetTick();
+            Route_Src_Val = 0;          /* 每次进自动都重新选路 */
         }
+        uint8_t route_wait = 0;
         if (CFG_VISION_ROUTE_ENABLE != 0 && Route_Src_Val == 0) {
             uint8_t digit = Vision_TakeDigit();
             if (digit >= 1U && digit <= 3U && Task_SetRoute(digit) == 0) {
-                Route_Src_Val = 1;
+                Route_Src_Val = 1;      /* 1 = 已按号码牌选路 */
+                choose_way = (int)digit;
+            } else if (Task_GetPhase() != TASK_PHASE_ROUTE_SELECT) {
+                Route_Src_Val = 2;      /* 2 = 已过选路口，只能按回退路线 */
+            } else if ((HAL_GetTick() - s_route_t0) >= CFG_ROUTE_WAIT_MS) {
+                Route_Src_Val = 2;      /* 2 = 等号码牌超时，按回退路线 */
+            } else {
+                route_wait = 1U;        /* 号码牌未到：原地等，不发车 */
             }
         }
         light_hold = Light_Gate(vis);
-        Task_SetHold(light_hold);
+        Task_SetHold(light_hold | route_wait);
         Light_Hold_Val = (int)light_hold;
 
         target = Task_Update(CFG_CTRL_DT,
@@ -298,15 +324,16 @@ void Tracking_Motion(void) {
     VelRamp_Update(&s_vel_ramp, &target, CFG_CTRL_DT, &cmd);
     Mecanum_InverseLimited(cmd.vx, cmd.vy, cmd.wz, CFG_WHEEL_MAX_RPM, wheel_rpm);
 
-    for (int i = 0; i < 4; i++) {
-        float spd = LPF_Update(&s_speed_lpf[i], Motor_Speed[i]);
+    for (int i = 0; i < MECANUM_WHEEL_COUNT; i++) {
+        BSP_MotorId_t mid = (BSP_MotorId_t)s_wheel_to_motor[i];
+        float spd = LPF_Update(&s_speed_lpf[i], Motor_Speed[mid]);
         float out = PID_Calc(wheel_rpm[i], spd, CFG_CTRL_DT, i);
 
         if (wheel_rpm[i] > 0.0f && out < 0.0f) out = 0.0f;
         if (wheel_rpm[i] < 0.0f && out > 0.0f) out = 0.0f;
 
-        Output[i] = out;
-        BSP_Motor_SetDuty(i, out);
+        Output[mid] = out;      /* 和 Motor_Speed[] 一样按电机号排，方便对照 */
+        BSP_Motor_SetDuty(mid, out);
     }
 }
 

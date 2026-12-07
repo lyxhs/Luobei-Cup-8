@@ -19,7 +19,7 @@ typedef struct
     TIM_HandleTypeDef *enc;
 } BSP_MotorHw_t;
 
-/* 新板 AT8236：IN1/IN2 双 PWM。正转 IN1=PWM / IN2=0，反转 IN1=0 / IN2=PWM */
+/* 新板 AT8236：IN1 恒高/恒低定方向，PWM 只给 IN2（见 bsp_motor_apply_output） */
 static const BSP_MotorHw_t s_hw[BSP_MOTOR_COUNT] =
 {
     { &htim8, TIM_CHANNEL_3, TIM_CHANNEL_4, &htim1 },  /* M1: PC8/PC9,   ENC TIM1 */
@@ -28,8 +28,9 @@ static const BSP_MotorHw_t s_hw[BSP_MOTOR_COUNT] =
     { &htim2, TIM_CHANNEL_1, TIM_CHANNEL_2, &htim4 },  /* M4: PA15/PB3,  ENC TIM4 */
 };
 
-static const uint8_t s_drive_inv_default[BSP_MOTOR_COUNT] = { 1U, 1U, 0U, 0U };
-static const uint8_t s_enc_inv_default[BSP_MOTOR_COUNT]   = { 0U, 0U, 0U, 1U };
+/* 新板四路接线极性一致，BSP 层默认不取反；应用层会按 CFG_*_INVERT_MASK 覆盖 */
+static const uint8_t s_drive_inv_default[BSP_MOTOR_COUNT] = { 0U, 0U, 0U, 0U };
+static const uint8_t s_enc_inv_default[BSP_MOTOR_COUNT]   = { 0U, 0U, 0U, 0U };
 
 static uint16_t s_last_cnt[BSP_MOTOR_COUNT];
 static float    s_speed_rpm[BSP_MOTOR_COUNT];
@@ -65,16 +66,24 @@ static void bsp_motor_apply_output(BSP_MotorId_t id)
     float    min_pct;
     float    mag_pct;
     uint32_t ccr;
+    /* CCR > ARR 就是 100% 占空比，对应 IN1 输出恒高。
+     * AT8236 两路输入是独立的半桥控制，IN1 必须常高/常低，不能也打成 PWM：
+     * 一旦 IN1 跟着 PWM 变低，每个周期都会出现 IN1=IN2=0 的待机态，
+     * 10 kHz 下就是每周期进出一次待机，电机只抖不转（v4 固件踩过的坑）。 */
+    uint32_t full = hw->pwm->Init.Period + 1U;
 
     if (duty > BSP_MOTOR_DUTY_DEADBAND)
     {
         min_pct = BSP_MOTOR_MIN_IN1_HIGH_PCT;
         mag_pct = min_pct + (100.0f - min_pct) * duty;
-        ccr = (uint32_t)(mag_pct * arr / 100.0f + 0.5f);
 
-        /* 正转：IN1 = PWM，IN2 = 0。先把 IN2 拉低，换向瞬间不会两路同时为高 */
-        __HAL_TIM_SET_COMPARE(hw->pwm, hw->ch_in2, 0U);
-        __HAL_TIM_SET_COMPARE(hw->pwm, hw->ch_in1, ccr);
+        /* 正转：IN1 恒高，IN2 = (100 - mag_pct)% 的反相 PWM。
+         * IN1 常高时 OUT1 = VM；IN2 占空比 D 时 OUT2 平均 = D·VM，
+         * 于是 OUT1-OUT2 = (1-D)·VM，取 D = 100 - mag_pct 才得到 mag_pct% 的正向电压。 */
+        ccr = (uint32_t)((100.0f - mag_pct) * arr / 100.0f + 0.5f);
+
+        __HAL_TIM_SET_COMPARE(hw->pwm, hw->ch_in2, ccr);
+        __HAL_TIM_SET_COMPARE(hw->pwm, hw->ch_in1, full);
     }
     else if (duty < -BSP_MOTOR_DUTY_DEADBAND)
     {
@@ -82,13 +91,13 @@ static void bsp_motor_apply_output(BSP_MotorId_t id)
         mag_pct = min_pct + (100.0f - min_pct) * (-duty);
         ccr = (uint32_t)(mag_pct * arr / 100.0f + 0.5f);
 
-        /* 反转：IN1 = 0，IN2 = PWM */
+        /* 反转：IN1 恒低，IN2 = mag_pct% 的 PWM。先拉低 IN1，避免切向瞬间两路同时为高 */
         __HAL_TIM_SET_COMPARE(hw->pwm, hw->ch_in1, 0U);
         __HAL_TIM_SET_COMPARE(hw->pwm, hw->ch_in2, ccr);
     }
     else
     {
-        /* 惰行：两路都低 */
+        /* 停止：两路都低（惰行） */
         __HAL_TIM_SET_COMPARE(hw->pwm, hw->ch_in1, 0U);
         __HAL_TIM_SET_COMPARE(hw->pwm, hw->ch_in2, 0U);
     }
