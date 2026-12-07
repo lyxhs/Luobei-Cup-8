@@ -1,6 +1,6 @@
 {
   "schema_version": "mimosa-task-review/v2",
-  "run_id": "20261206T144534125Z-51464-0c1d207051a3",
+  "run_id": "20261207T092700261Z-65783-65f5374966ce",
   "run_status": "completed",
   "errors": [],
   "coverage": {
@@ -9,16 +9,16 @@
     "scope": "hook_observed_diff",
     "baseline": {
       "complete": true,
-      "captured_files": 130,
+      "captured_files": 133,
       "candidate_limit": 5000,
       "truncated": false,
       "enumeration_error_count": 0,
       "snapshot_error_count": 0,
-      "compensated_target_count": 1
+      "compensated_target_count": 10
     },
     "change_tracking": {
-      "touched_observed": 1,
-      "touched_retained": 1,
+      "touched_observed": 10,
+      "touched_retained": 10,
       "truncated": false,
       "bash_mutation": false,
       "bash_discovered": 0,
@@ -26,14 +26,14 @@
       "bash_discovery_truncated": false
     },
     "candidates": {
-      "eligible_files": 1,
-      "selected_files": 1,
+      "eligible_files": 10,
+      "selected_files": 10,
       "limit": 20,
       "truncated": false
     },
     "scanning": {
-      "required_files": 1,
-      "scanned_files": 1,
+      "required_files": 10,
+      "scanned_files": 10,
       "skipped_files": 0,
       "failed_files": 0,
       "project_checks_required": 0,
@@ -49,33 +49,284 @@
     "reasons": [],
     "reasons_truncated": false
   },
-  "generated_at": "2026-12-06T14:45:34.125Z",
+  "generated_at": "2026-12-07T09:27:00.261Z",
   "session_id": "sess_91428c77-080f-4d7c-a9e7-9e2be50024d3",
   "target": ".",
-  "revision": "2b572612a572ca3112532e6db6917c554cb7147a",
+  "revision": "ddbfd26c1d01eb8728b09d145952bcf74a6e1980",
   "rules_version": "unavailable",
-  "diff_hash": "4c07ed95437ecf22ab8974893941e9f1a2a00397cfe9b0c91092536d00062374",
+  "diff_hash": "6ada2f0589bae47bbd772305327e1bc054860c5ab848698660f0fcdab3c7157e",
   "diff": {
     "algorithm": "sha256",
-    "changed_file_count": 1,
+    "changed_file_count": 10,
     "changed_files": [
       {
-        "file": "components/components_Task.c",
+        "file": "bsp/bsp_Grayscale.c",
         "ranges": [
           {
-            "start": 222,
-            "end": 226
+            "start": 16,
+            "end": 16
+          },
+          {
+            "start": 19,
+            "end": 19
+          },
+          {
+            "start": 23,
+            "end": 23
           }
         ],
-        "before_hash": "5a6202756d3e4957a753e288003b051c65869a2d1efce5cd11487111db99ad8d",
-        "after_hash": "17f9782b446e1c6b819069ebcf29a81ce1a0765c8b47dd483fa09814ec8a5bb3"
+        "before_hash": "39b2efcd5a47a69d70d2819ca792c658617077cd227d52c206c68348685b39b9",
+        "after_hash": "cdafdd902c411422138dbcac131f4d5a5eb1e68445c5bbe4be5ed779aba62816"
+      },
+      {
+        "file": "bsp/bsp_imu.c",
+        "ranges": [
+          {
+            "start": 1,
+            "end": 1
+          },
+          {
+            "start": 34,
+            "end": 34
+          },
+          {
+            "start": 38,
+            "end": 38
+          }
+        ],
+        "before_hash": "c5f11a672023ca8a4f2edd1603bcb1b50799b3e4d1dde9cc3927fe18991767c9",
+        "after_hash": "1270084ab154d9a30b246f677ece997c84ddb6ad00c468d3f8963e4649cf51e1"
+      },
+      {
+        "file": "bsp/bsp_motor.c",
+        "ranges": [
+          {
+            "start": 10,
+            "end": 10
+          },
+          {
+            "start": 17,
+            "end": 18
+          },
+          {
+            "start": 22,
+            "end": 22
+          },
+          {
+            "start": 25,
+            "end": 28
+          },
+          {
+            "start": 63,
+            "end": 66
+          },
+          {
+            "start": 73,
+            "end": 77
+          },
+          {
+            "start": 84,
+            "end": 87
+          },
+          {
+            "start": 91,
+            "end": 93
+          },
+          {
+            "start": 129,
+            "end": 130
+          },
+          {
+            "start": 147,
+            "end": 155
+          }
+        ],
+        "before_hash": "ce4dac4f6ed3be2425668cf846af5c0c6695461061f39da5fbcb4629f3bc08bd",
+        "after_hash": "d277481dc81ae91f7a12885c256753f15779a7141d8328c1fa13aaf2830beb92"
+      },
+      {
+        "file": "bsp/bsp_motor.h",
+        "ranges": [
+          {
+            "start": 8,
+            "end": 19
+          },
+          {
+            "start": 67,
+            "end": 70
+          }
+        ],
+        "before_hash": "2a47a61bab7aa635f340aa871f7c9551f93085dcf70fe6667f26bff3eadef404",
+        "after_hash": "1ba805c2f55f61c19621d363f04c82eb3ff1c01f24fdcc8d6a7a22855e4c5bb3"
+      },
+      {
+        "file": "bsp/bsp_rc_link.c",
+        "ranges": [
+          {
+            "start": 11,
+            "end": 11
+          },
+          {
+            "start": 111,
+            "end": 112
+          },
+          {
+            "start": 129,
+            "end": 133
+          },
+          {
+            "start": 136,
+            "end": 136
+          },
+          {
+            "start": 138,
+            "end": 141
+          }
+        ],
+        "before_hash": "c12acebed9b1d13fa824c1577b61b24f0ae8fb09d5e601f689395e867afbd86d",
+        "after_hash": "25db06568f5f9348a219db1e894b4239d46317ddecd6fe21590bcf0f489fa915"
+      },
+      {
+        "file": "bsp/bsp_rc_link.h",
+        "ranges": [
+          {
+            "start": 6,
+            "end": 6
+          },
+          {
+            "start": 11,
+            "end": 11
+          },
+          {
+            "start": 38,
+            "end": 38
+          },
+          {
+            "start": 44,
+            "end": 44
+          }
+        ],
+        "before_hash": "b2ccdb4beeeb4044cac3b4c3c7fe58f9a7387ebdbeef8c33dd8ae7bdc5f1b066",
+        "after_hash": "ad680cd44d517ad341b7e0d69ef6773511cbe077c1e9ffc45ed25e6e7936960a"
+      },
+      {
+        "file": "bsp/bsp_servo.c",
+        "ranges": [
+          {
+            "start": 12,
+            "end": 12
+          },
+          {
+            "start": 14,
+            "end": 15
+          },
+          {
+            "start": 78,
+            "end": 78
+          },
+          {
+            "start": 87,
+            "end": 87
+          },
+          {
+            "start": 252,
+            "end": 252
+          },
+          {
+            "start": 474,
+            "end": 474
+          },
+          {
+            "start": 483,
+            "end": 483
+          },
+          {
+            "start": 485,
+            "end": 485
+          }
+        ],
+        "before_hash": "f2b0c2fc575e4589ed42c35e6508846412914090d0048d0817070c4f90a1d588",
+        "after_hash": "8132263ca5338f584661068b3808d5a4f489d9b47a28d48cfcef4bf2f39f48b8"
+      },
+      {
+        "file": "bsp/bsp_servo.h",
+        "ranges": [
+          {
+            "start": 4,
+            "end": 4
+          },
+          {
+            "start": 23,
+            "end": 24
+          },
+          {
+            "start": 26,
+            "end": 26
+          }
+        ],
+        "before_hash": "8cdf37b41e9674569317bbd1b9309c4b9a76342cff9f4919aa9842c442fade57",
+        "after_hash": "3fe0fc7182e891d169f252822a8e1ac8e8b59fcc97e577ec010a155555dca2af"
+      },
+      {
+        "file": "bsp/bsp_vision_uart.c",
+        "ranges": [
+          {
+            "start": 2,
+            "end": 2
+          },
+          {
+            "start": 11,
+            "end": 11
+          },
+          {
+            "start": 80,
+            "end": 82
+          },
+          {
+            "start": 87,
+            "end": 87
+          },
+          {
+            "start": 131,
+            "end": 131
+          },
+          {
+            "start": 136,
+            "end": 136
+          },
+          {
+            "start": 138,
+            "end": 138
+          }
+        ],
+        "before_hash": "24cf5870838522854a25f1a9763289580265d1be04dc75b4aa792e0383c8d9ba",
+        "after_hash": "abbde1b8af7a73161fc8618610ae3a357d066a5bdb158857a39b2046745a6187"
+      },
+      {
+        "file": "Core/Src/stm32f1xx_it.c",
+        "ranges": [
+          {
+            "start": 49,
+            "end": 49
+          },
+          {
+            "start": 222,
+            "end": 222
+          },
+          {
+            "start": 232,
+            "end": 235
+          }
+        ],
+        "before_hash": "8fcc83732f20d1955d243a74f0679491689b226a20a68f8b68567a179e6d1eb8",
+        "after_hash": "389a498b8fc3fac634bb7167cc716bca3fbe8af8faa1957a042e6099c18d7064"
       }
     ]
   },
   "timing": {
-    "started_at": "2026-12-06T14:45:33.323Z",
-    "completed_at": "2026-12-06T14:45:34.125Z",
-    "duration_ms": 802,
+    "started_at": "2026-12-07T09:26:59.250Z",
+    "completed_at": "2026-12-07T09:27:00.261Z",
+    "duration_ms": 1011,
     "measurement": "hook_wall_clock"
   },
   "tokens": {
@@ -90,10 +341,10 @@
     "profile": "gate",
     "operation": "Stop",
     "outcome": "complete",
-    "latencyMs": 802,
-    "peakMemoryBytes": 207536128,
+    "latencyMs": 1011,
+    "peakMemoryBytes": 210665472,
     "memoryMeasurement": "max-observed-process-rss",
-    "scannedFiles": 1,
+    "scannedFiles": 10,
     "cache": {
       "hits": 0,
       "misses": 0,
@@ -118,8 +369,8 @@
   "finding_events": [],
   "findings": [],
   "artifacts": {
-    "immutable_report": ".mimosa/reports/task-review-sess_91428c77-080f-4d7c-a9e7-9e2be50024d3-20261206T144534125Z-51464-0c1d207051a3.json",
+    "immutable_report": ".mimosa/reports/task-review-sess_91428c77-080f-4d7c-a9e7-9e2be50024d3-20261207T092700261Z-65783-65f5374966ce.json",
     "latest_report": ".mimosa/reports/task-review-sess_91428c77-080f-4d7c-a9e7-9e2be50024d3.json",
-    "history_summary": ".mimosa/history/run-20261206T144534125Z-51464-0c1d207051a3.json"
+    "history_summary": ".mimosa/history/run-20261207T092700261Z-65783-65f5374966ce.json"
   }
 }

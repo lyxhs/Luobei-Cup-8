@@ -1,5 +1,5 @@
 /**
- * 视觉串口（USART2 / H4，PA2=TX、PA3=RX，115200 8N1）
+ * 视觉串口（UART4 / H3，PC10=TX、PC11=RX，115200 8N1）
  *
  * 接收用逐字节状态机：AA 55 LEN CMD DATA... CRC8
  * 收齐一帧后按 CMD 分发，结果存在全局变量里，主循环随时取。
@@ -8,7 +8,7 @@
 
 #include "main.h"
 
-extern UART_HandleTypeDef huart2;
+extern UART_HandleTypeDef huart4;
 
 #define VIS_MAX_DATA   8U      /* 单帧 DATA 上限，超了当非法帧丢弃 */
 #define VIS_CMD_LIGHT  0x22U   /* 红绿灯：1 字节 0无 1红 2绿 3黄 */
@@ -77,14 +77,14 @@ void VisionUart_Init(void) {
   s_frames = 0;
   s_last_tick = 0;
 
-  HAL_NVIC_SetPriority(USART2_IRQn, 5, 0);
-  HAL_NVIC_EnableIRQ(USART2_IRQn);
-  HAL_UART_Receive_IT(&huart2, &s_rx_byte, 1);
+  HAL_NVIC_SetPriority(UART4_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(UART4_IRQn);
+  HAL_UART_Receive_IT(&huart4, &s_rx_byte, 1);
 }
 
 /* 串口收到 1 字节时由 HAL 调用 */
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
-  if (huart->Instance == USART2) {
+  if (huart->Instance == UART4) {
     const uint8_t b = s_rx_byte;
 
     switch (s_state) {
@@ -128,14 +128,14 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
         break;
     }
 
-    HAL_UART_Receive_IT(&huart2, &s_rx_byte, 1);
+    HAL_UART_Receive_IT(&huart4, &s_rx_byte, 1);
   }
 }
 
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart) {
-  if (huart->Instance == USART2) {
+  if (huart->Instance == UART4) {
     s_state = 0;
-    HAL_UART_Receive_IT(&huart2, &s_rx_byte, 1);
+    HAL_UART_Receive_IT(&huart4, &s_rx_byte, 1);
   }
 }
 

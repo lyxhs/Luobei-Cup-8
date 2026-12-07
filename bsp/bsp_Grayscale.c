@@ -13,13 +13,14 @@ static float Weight[5];
 static const float s_weight_circle_ls[5] = { 1.2f, 1.0f, 0.0f, -0.33f, -1.0f };
 static const float s_weight_circle[5]    = { 5.0f, 2.0f,  0.0f, -1.0f,   -1.0f };
 
+/* S1~S5 = PB2 / PB1 / PB0 / PC5 / PC4（H4.1~H4.5），下标 0 = 最右 = S1 */
 static GPIO_TypeDef * const s_port[5] =
 {
-    GPIOB, GPIOB, GPIOC, GPIOC, GPIOA
+    GPIOB, GPIOB, GPIOB, GPIOC, GPIOC
 };
 static const uint16_t s_pin[5] =
 {
-    GPIO_PIN_1, GPIO_PIN_0, GPIO_PIN_5, GPIO_PIN_4, GPIO_PIN_4
+    GPIO_PIN_2, GPIO_PIN_1, GPIO_PIN_0, GPIO_PIN_5, GPIO_PIN_4
 };
 
 void BSP_Gray_Init(void) {

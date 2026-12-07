@@ -7,24 +7,25 @@
 extern TIM_HandleTypeDef htim1;
 extern TIM_HandleTypeDef htim2;
 extern TIM_HandleTypeDef htim3;
+extern TIM_HandleTypeDef htim4;
 extern TIM_HandleTypeDef htim5;
 extern TIM_HandleTypeDef htim8;
 
 typedef struct
 {
     TIM_HandleTypeDef *pwm;
-    uint32_t           pwm_channel;
-    GPIO_TypeDef      *dir_port;
-    uint16_t           dir_pin;
+    uint32_t           ch_in1;
+    uint32_t           ch_in2;
     TIM_HandleTypeDef *enc;
 } BSP_MotorHw_t;
 
+/* 新板 AT8236：IN1/IN2 双 PWM。正转 IN1=PWM / IN2=0，反转 IN1=0 / IN2=PWM */
 static const BSP_MotorHw_t s_hw[BSP_MOTOR_COUNT] =
 {
-    { &htim2, TIM_CHANNEL_2, GPIOB, GPIO_PIN_15, &htim1 },  /* M1 */
-    { &htim2, TIM_CHANNEL_1, GPIOB, GPIO_PIN_14, &htim5 },  /* M2 */
-    { &htim2, TIM_CHANNEL_3, GPIOB, GPIO_PIN_13, &htim3 },  /* M3 */
-    { &htim2, TIM_CHANNEL_4, GPIOB, GPIO_PIN_12, &htim8 },  /* M4 */
+    { &htim8, TIM_CHANNEL_3, TIM_CHANNEL_4, &htim1 },  /* M1: PC8/PC9,   ENC TIM1 */
+    { &htim8, TIM_CHANNEL_1, TIM_CHANNEL_2, &htim3 },  /* M2: PC6/PC7,   ENC TIM3 */
+    { &htim2, TIM_CHANNEL_3, TIM_CHANNEL_4, &htim5 },  /* M3: PB10/PB11, ENC TIM5 */
+    { &htim2, TIM_CHANNEL_1, TIM_CHANNEL_2, &htim4 },  /* M4: PA15/PB3,  ENC TIM4 */
 };
 
 static const uint8_t s_drive_inv_default[BSP_MOTOR_COUNT] = { 1U, 1U, 0U, 0U };
@@ -59,35 +60,38 @@ static void bsp_motor_timebase_init(void)
 static void bsp_motor_apply_output(BSP_MotorId_t id)
 {
     const BSP_MotorHw_t *hw = &s_hw[id];
-    float   duty = s_duty[id];
-    float   arr  = (float)hw->pwm->Init.Period;
-    float   min_pct;
-    float   mag_pct;
+    float    duty = s_duty[id];
+    float    arr  = (float)hw->pwm->Init.Period;
+    float    min_pct;
+    float    mag_pct;
     uint32_t ccr;
-    GPIO_PinState dir;
 
     if (duty > BSP_MOTOR_DUTY_DEADBAND)
     {
         min_pct = BSP_MOTOR_MIN_IN1_HIGH_PCT;
         mag_pct = min_pct + (100.0f - min_pct) * duty;
-        dir = GPIO_PIN_SET;
-        ccr = (uint32_t)(arr - (mag_pct * arr / 100.0f) + 0.5f);
+        ccr = (uint32_t)(mag_pct * arr / 100.0f + 0.5f);
+
+        /* 正转：IN1 = PWM，IN2 = 0。先把 IN2 拉低，换向瞬间不会两路同时为高 */
+        __HAL_TIM_SET_COMPARE(hw->pwm, hw->ch_in2, 0U);
+        __HAL_TIM_SET_COMPARE(hw->pwm, hw->ch_in1, ccr);
     }
     else if (duty < -BSP_MOTOR_DUTY_DEADBAND)
     {
         min_pct = BSP_MOTOR_MIN_IN1_LOW_PCT;
         mag_pct = min_pct + (100.0f - min_pct) * (-duty);
-        dir = GPIO_PIN_RESET;
         ccr = (uint32_t)(mag_pct * arr / 100.0f + 0.5f);
+
+        /* 反转：IN1 = 0，IN2 = PWM */
+        __HAL_TIM_SET_COMPARE(hw->pwm, hw->ch_in1, 0U);
+        __HAL_TIM_SET_COMPARE(hw->pwm, hw->ch_in2, ccr);
     }
     else
     {
-        dir = GPIO_PIN_RESET;
-        ccr = 0U;
+        /* 惰行：两路都低 */
+        __HAL_TIM_SET_COMPARE(hw->pwm, hw->ch_in1, 0U);
+        __HAL_TIM_SET_COMPARE(hw->pwm, hw->ch_in2, 0U);
     }
-
-    HAL_GPIO_WritePin(hw->dir_port, hw->dir_pin, dir);
-    __HAL_TIM_SET_COMPARE(hw->pwm, hw->pwm_channel, ccr);
 }
 
 /* Exported functions --------------------------------------------------------*/
@@ -122,11 +126,9 @@ void BSP_Motor_Init(void)
         gpio.Pin = GPIO_PIN_0 | GPIO_PIN_1 | GPIO_PIN_8 | GPIO_PIN_9;
         HAL_GPIO_Init(GPIOA, &gpio);
 
-        gpio.Pin = GPIO_PIN_4 | GPIO_PIN_5;
+        /* M2 编码器 PB4/PB5，M4 编码器 PB6/PB7 */
+        gpio.Pin = GPIO_PIN_4 | GPIO_PIN_5 | GPIO_PIN_6 | GPIO_PIN_7;
         HAL_GPIO_Init(GPIOB, &gpio);
-
-        gpio.Pin = GPIO_PIN_6 | GPIO_PIN_7;
-        HAL_GPIO_Init(GPIOC, &gpio);
     }
 
     for (i = 0U; i < (uint32_t)BSP_MOTOR_COUNT; i++)
@@ -142,10 +144,15 @@ void BSP_Motor_Init(void)
         __HAL_TIM_SET_COUNTER(s_hw[i].enc, 0U);
         (void)HAL_TIM_Encoder_Start(s_hw[i].enc, TIM_CHANNEL_ALL);
 
-        /* 启动 PWM，初始占空比 0、方向 0（停止） */
-        (void)HAL_TIM_PWM_Start(s_hw[i].pwm, s_hw[i].pwm_channel);
-        __HAL_TIM_SET_COMPARE(s_hw[i].pwm, s_hw[i].pwm_channel, 0U);
-        HAL_GPIO_WritePin(s_hw[i].dir_port, s_hw[i].dir_pin, GPIO_PIN_RESET);
+        /* 启动双 PWM，初始两路占空比 0（停止） */
+        (void)HAL_TIM_PWM_Start(s_hw[i].pwm, s_hw[i].ch_in1);
+        (void)HAL_TIM_PWM_Start(s_hw[i].pwm, s_hw[i].ch_in2);
+        if (IS_TIM_BREAK_INSTANCE(s_hw[i].pwm->Instance) != RESET)
+        {
+            __HAL_TIM_MOE_ENABLE(s_hw[i].pwm);   /* TIM8 高级定时器必须开 MOE */
+        }
+        __HAL_TIM_SET_COMPARE(s_hw[i].pwm, s_hw[i].ch_in1, 0U);
+        __HAL_TIM_SET_COMPARE(s_hw[i].pwm, s_hw[i].ch_in2, 0U);
     }
 
     bsp_motor_timebase_init();

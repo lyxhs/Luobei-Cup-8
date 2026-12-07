@@ -9,10 +9,10 @@
 
 #include <string.h>
 
-extern UART_HandleTypeDef huart1;   /* CubeMX 生成，PB6 = USART1_TX */
+extern UART_HandleTypeDef huart2;   /* CubeMX 生成，PA2 = USART2_TX（半双工） */
 
-#define SERVO_GPIO_PORT     GPIOB
-#define SERVO_GPIO_PIN      GPIO_PIN_6
+#define SERVO_GPIO_PORT     GPIOA
+#define SERVO_GPIO_PIN      GPIO_PIN_2
 
 #define SERVO_ST_IDLE       0u      /* 空闲 */
 #define SERVO_ST_RX         1u      /* 回收复窗口 */
@@ -75,7 +75,7 @@ static void line_idle(void)
 /* 清 RX 残留（读 DR 同时清 RXNE / ORE） */
 static void rx_flush(void)
 {
-    USART_TypeDef *U = huart1.Instance;
+    USART_TypeDef *U = huart2.Instance;
     uint32_t sr;
     while (((sr = U->SR) & (USART_SR_RXNE | USART_SR_ORE)) != 0u) {
         (void)U->DR;
@@ -84,7 +84,7 @@ static void rx_flush(void)
 
 static void rx_drain(void)
 {
-    USART_TypeDef *U = huart1.Instance;
+    USART_TypeDef *U = huart2.Instance;
     uint32_t sr;
     while (((sr = U->SR) & (USART_SR_RXNE | USART_SR_ORE)) != 0u) {
         uint8_t b = (uint8_t)(U->DR & 0xFFu);
@@ -249,7 +249,7 @@ static int send_now(const ServoJob_t *j)
 
     rx_flush();
     line_tx();
-    HAL_StatusTypeDef st = HAL_UART_Transmit(&huart1, (uint8_t *)j->cmd, n, 20u);
+    HAL_StatusTypeDef st = HAL_UART_Transmit(&huart2, (uint8_t *)j->cmd, n, 20u);
     line_idle();
 
     if (st != HAL_OK) {
@@ -471,7 +471,7 @@ static uint8_t blocking_cmd(const char *cmd, uint8_t id, char *out, uint8_t cap,
 
     rx_flush();
     line_tx();
-    if (HAL_UART_Transmit(&huart1, (uint8_t *)cmd, n, 20u) != HAL_OK) {
+    if (HAL_UART_Transmit(&huart2, (uint8_t *)cmd, n, 20u) != HAL_OK) {
         line_idle();
         Servo_State.last_err = 3u;
         return 0u;
@@ -480,9 +480,9 @@ static uint8_t blocking_cmd(const char *cmd, uint8_t id, char *out, uint8_t cap,
 
     uint32_t t0 = HAL_GetTick();
     while ((HAL_GetTick() - t0) < to_ms) {               /* 收满窗口再解析 */
-        uint32_t sr = huart1.Instance->SR;
+        uint32_t sr = huart2.Instance->SR;
         if ((sr & (USART_SR_RXNE | USART_SR_ORE)) != 0u) {
-            uint8_t b = (uint8_t)(huart1.Instance->DR & 0xFFu);
+            uint8_t b = (uint8_t)(huart2.Instance->DR & 0xFFu);
             if ((sr & USART_SR_RXNE) != 0u && rn < (uint8_t)sizeof(raw)) {
                 raw[rn++] = (char)b;
             }

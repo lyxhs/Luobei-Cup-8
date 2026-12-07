@@ -1,7 +1,7 @@
 //
 // Created by KoiAppler on 2026/12/6.
 //
-// 总线舵机驱动（众灵 ZP，ASCII 协议，USART1 半双工 PB6 → SERVO 座）
+// 总线舵机驱动（众灵 ZP，ASCII 协议，USART2 半双工 PA2 → CN6）
 //
 // 指令格式：
 //   #001P1500T0100!   1 号转到 P=1500，用 100ms（P：500~2500，模式 1 下 500=0°、2500=270°）
@@ -20,9 +20,10 @@
 #define SERVO_ID_MAX            4       /* 总线上的舵机 ID 上限 */
 
 /* SERVO 线是否有外部 10K 上拉到 3.3V：
-   1 = 有，PB6 常开漏；0 = 没有，发送切推挽、空闲切输入上拉 */
+   1 = 有，PA2 常开漏；0 = 没有，发送切推挽、空闲切输入上拉
+   新板 R19 = 10K 上拉，默认按 1 处理 */
 #ifndef SERVO_LINE_HAS_PULLUP
-#define SERVO_LINE_HAS_PULLUP   0
+#define SERVO_LINE_HAS_PULLUP   1
 #endif
 
 #define SERVO_SCAN_MAX          7u      /* 上电扫描 ID 0~7（出厂多为 0 号） */

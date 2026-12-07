@@ -5,17 +5,18 @@
   * @details 提供 4 路电机的 PWM 占空比输出与 AB 相编码器测速，
   *          不含任何控制算法。
   *
-  *          硬件映射（与 PCB1 v1.0 一致）：
-  *
-  *          | 电机 | PWM            | 方向 | 编码器 A | 编码器 B | 编码器定时器 |
-  *          |------|----------------|------|----------|----------|--------------|
-  *          | M1   | PB3  TIM2_CH2  | PB15 | PA9  A1  | PA8  B1  | TIM1         |
-  *          | M2   | PA15 TIM2_CH1  | PB14 | PA1  A2  | PA0  B2  | TIM5         |
-  *          | M3   | PB10 TIM2_CH3  | PB13 | PB4  A3  | PB5  B3  | TIM3         |
-  *          | M4   | PB11 TIM2_CH4  | PB12 | PC7  A4  | PC6  B4  | TIM8         |
-  *
-  *          AT8236：IN1 = 方向，IN2 = PWM。IN1=1 时平均电压 (1-D)*Vbat，
-  *          IN1=0 时平均电压 -D*Vbat。PC0/PC1 是 BMI088 片选，不可占用。
+*          硬件映射（与 ROBOCAP_PRO 新板一致）：
+ *
+ *          | 电机 | IN1            | IN2            | 编码器 A | 编码器 B | 编码器定时器 |
+ *          |------|----------------|----------------|----------|----------|--------------|
+ *          | M1   | PC8 TIM8_CH3   | PC9 TIM8_CH4   | PA9  A1  | PA8  B1  | TIM1         |
+ *          | M2   | PC6 TIM8_CH1   | PC7 TIM8_CH2   | PB5  A2  | PB4  B2  | TIM3         |
+ *          | M3   | PB10 TIM2_CH3  | PB11 TIM2_CH4  | PA1  A3  | PA0  B3  | TIM5         |
+ *          | M4   | PA15 TIM2_CH1  | PB3  TIM2_CH2  | PB7  A4  | PB6  B4  | TIM4         |
+ *
+ *          AT8236：IN1/IN2 双 PWM。IN1=H/IN2=L 正转，IN1=L/IN2=H 反转，
+ *          两路同时低 = 惰行，两路同时高 = 短路制动（固件不会输出这种状态）。
+ *          TIM8 是高级定时器，启动 PWM 后必须开 MOE。
   *
   *          使用顺序（应用层）：
   *            1. CubeMX 生成的 MX_TIMx_Init() 已在 main() 中调用；
@@ -63,10 +64,10 @@ extern "C" {
   */
 typedef enum
 {
-    BSP_MOTOR_1 = 0,        /**< M1 左前：PWM PB3 / TIM2_CH2，方向 PB15，编码器 TIM1 */
-    BSP_MOTOR_2 = 1,        /**< M2 左后：PWM PA15 / TIM2_CH1，方向 PB14，编码器 TIM5 */
-    BSP_MOTOR_3 = 2,        /**< M3 右前：PWM PB10 / TIM2_CH3，方向 PB13，编码器 TIM3 */
-    BSP_MOTOR_4 = 3,        /**< M4 右后：PWM PB11 / TIM2_CH4，方向 PB12，编码器 TIM8 */
+    BSP_MOTOR_1 = 0,        /**< M1：IN1 PC8 / IN2 PC9（TIM8_CH3/4），编码器 TIM1 */
+    BSP_MOTOR_2 = 1,        /**< M2：IN1 PC6 / IN2 PC7（TIM8_CH1/2），编码器 TIM3 */
+    BSP_MOTOR_3 = 2,        /**< M3：IN1 PB10 / IN2 PB11（TIM2_CH3/4），编码器 TIM5 */
+    BSP_MOTOR_4 = 3,        /**< M4：IN1 PA15 / IN2 PB3（TIM2_CH1/2），编码器 TIM4 */
     BSP_MOTOR_COUNT = 4     /**< 电机数量 */
 } BSP_MotorId_t;
 

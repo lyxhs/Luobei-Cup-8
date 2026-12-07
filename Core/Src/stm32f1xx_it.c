@@ -46,7 +46,7 @@
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN PFP */
-
+extern void BSP_Rc_IrqHandler(void);   /* LoRa 遥控接收，bsp_rc_link.c */
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -55,7 +55,8 @@
 /* USER CODE END 0 */
 
 /* External variables --------------------------------------------------------*/
-extern DMA_HandleTypeDef hdma_adc1;
+extern UART_HandleTypeDef huart4;
+extern UART_HandleTypeDef huart5;
 /* USER CODE BEGIN EV */
 
 /* USER CODE END EV */
@@ -199,46 +200,38 @@ void SysTick_Handler(void)
 /******************************************************************************/
 
 /**
-  * @brief This function handles DMA1 channel1 global interrupt.
+  * @brief This function handles UART4 global interrupt.
   */
-void DMA1_Channel1_IRQHandler(void)
+void UART4_IRQHandler(void)
 {
-  /* USER CODE BEGIN DMA1_Channel1_IRQn 0 */
+  /* USER CODE BEGIN UART4_IRQn 0 */
 
-  /* USER CODE END DMA1_Channel1_IRQn 0 */
-  HAL_DMA_IRQHandler(&hdma_adc1);
-  /* USER CODE BEGIN DMA1_Channel1_IRQn 1 */
+  /* USER CODE END UART4_IRQn 0 */
+  HAL_UART_IRQHandler(&huart4);
+  /* USER CODE BEGIN UART4_IRQn 1 */
 
-  /* USER CODE END DMA1_Channel1_IRQn 1 */
+  /* USER CODE END UART4_IRQn 1 */
+}
+
+/**
+  * @brief This function handles UART5 global interrupt.
+  */
+void UART5_IRQHandler(void)
+{
+  /* USER CODE BEGIN UART5_IRQn 0 */
+  BSP_Rc_IrqHandler();   /* 直接读 DR 的遥控状态机，不走 HAL 接收 */
+  /* USER CODE END UART5_IRQn 0 */
+  HAL_UART_IRQHandler(&huart5);
+  /* USER CODE BEGIN UART5_IRQn 1 */
+
+  /* USER CODE END UART5_IRQn 1 */
 }
 
 /* USER CODE BEGIN 1 */
 
-/* ---- USART2 中断入口（视觉串口接收用，H4 接口）----
- * ioc 里 USART2 没勾 NVIC，CubeMX 不会生成这个 Handler；
- * NVIC 由 bsp_vision_uart.c 的 VisionUart_Init() 手动开启。
- * 注意：将来若在 CubeMX 里勾选了 USART2 全局中断，这里会和自动生成的
- * Handler 重复定义，届时删掉本段即可。 */
-extern UART_HandleTypeDef huart2;
-void USART2_IRQHandler(void)
-{
-  HAL_UART_IRQHandler(&huart2);
-}
-
-/* ---- USART1 中断入口（PB6，总线舵机口，当前未使用）---- */
-extern UART_HandleTypeDef huart1;
-void USART1_IRQHandler(void)
-{
-  HAL_UART_IRQHandler(&huart1);
-}
-
-/* ---- UART4 中断入口（LoRa 遥控接收，H3 接口）----
- * ioc 里 UART4 没勾 NVIC，CubeMX 不会生成这个 Handler；
- * NVIC 由 bsp_rc_link.c 的 BSP_Rc_Init() 手动开启。 */
-extern void BSP_Rc_IrqHandler(void);
-void UART4_IRQHandler(void)
-{
-  BSP_Rc_IrqHandler();
-}
+/* 串口中断分工（新板）：
+ *   UART4 = 视觉（PC10/PC11），CubeMX 生成的 UART4_IRQHandler → HAL 接收；
+ *   UART5 = LoRa 遥控（PC12/PD2），UART5_IRQHandler 里先调 BSP_Rc_IrqHandler()；
+ *   USART2 = 舵机半双工（PA2），轮询发送，不需要中断。 */
 
 /* USER CODE END 1 */
