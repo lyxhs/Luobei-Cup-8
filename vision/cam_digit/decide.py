@@ -1,37 +1,30 @@
-# decide.py - 纯逻辑：把"一次识别结果"变成"该不该发串口、发什么"
-# 不依赖 maix，可以在电脑上用普通 python 跑单元测试。
-#
-# 模型之外提升准确度的三件事都在这里：
-#   1) 拒识：置信度太低的帧直接当没看见，不投票
-#   2) 迟滞 + 最小驻留：改结果要连续够票，且候选必须活过 DIGIT_MIN_DWELL 秒
-#   3) 多视角一致性：整帧/裁剪两路结果不一致时降权，两路一致才算强证据
+# decide.py - 把一次识别结果变成"该不该发、发什么"
+# 不依赖 maix，电脑上能直接跑单测。
 
-VOTE_N = 5            # 投票窗口
-VOTE_KEEP = 3         # 至少几票
-DIGIT_MIN_PROB = 0.65  # 加权平均置信度下限
-REJECT_PROB = 0.55     # 低于这个直接拒识，连投票都不进
-DISAGREE_SCALE = 0.5   # 两路不一致时该票的权重
-MIN_VOTES_AGREE = 2    # 至少要几票是"两路一致"的
-DIGIT_MIN_DWELL = 0.5  # 新结果必须存活这么久才允许替换旧结果（秒）
+VOTE_N = 5
+VOTE_KEEP = 3
+DIGIT_MIN_PROB = 0.65
+REJECT_PROB = 0.55
+DISAGREE_SCALE = 0.5
+MIN_VOTES_AGREE = 2
+DIGIT_MIN_DWELL = 0.5
 
 LIGHT_MIN_AREA = 800
-LIGHT_STABLE_N = 5     # 换色要连续这么多帧一致
-LIGHT_NONE_N = 20      # 判灭要连续这么多帧
-
+LIGHT_STABLE_N = 5
+LIGHT_NONE_N = 20
 
 class Decider:
     def __init__(self):
-        self.hist = []          # [(label, weight, agree)]
-        self.digit = None       # 已经发出去的稳定值
-        self.pending = None     # (label, since_ts)
+        self.hist = []
+        self.digit = None
+        self.pending = None
         self.light = None
         self.light_cand = None
         self.light_n = 0
-        self.rejected = 0       # 被拒识的帧数，方便看阈值是否过严
+        self.rejected = 0
 
-    # ---------- 数字 ----------
     def feed_digit(self, label, prob, agree, now):
-        """返回要发的 [(code, desc)]，没变化就返回空列表。"""
+        # 低置信度直接丢，不进投票
         if not label:
             return []
         prob = float(prob)
@@ -61,7 +54,7 @@ class Decider:
             self.pending = None
             return []
 
-        # 迟滞：新结果必须先"活"够 DIGIT_MIN_DWELL 秒
+        # 迟滞：新结果要活够 DIGIT_MIN_DWELL 秒才许替换
         if self.pending is None or self.pending[0] != best:
             self.pending = (best, now)
             return []
@@ -70,10 +63,8 @@ class Decider:
 
         self.digit = best
         self.pending = None
-        # 返回值只表示"结论变了"，真正发什么字节由 serial6 决定
         return [(str(best), "digit %s avg %.2f" % (best, avg))]
 
-    # ---------- 红绿灯 ----------
     def feed_light(self, light, area, now):
         if light and (area or 0) < LIGHT_MIN_AREA:
             light = None

@@ -1,11 +1,5 @@
-"""timelapse.py - 每 10 分钟从本机 web 服务抓一帧存盘（长时间采集）。
-
-注意：MaixCAM 没有 RTC，开机后时钟是 1970，用时间当文件名每天都会撞车。
-所以文件名用**递增序号**，序号存在 /root/timelapse/seq.txt 里，重启也不会重头。
-
-存盘：/root/timelapse/seq_000123.jpg
-索引：/root/timelapse/index.csv  序号,单调秒,字节数,gated,dots,digit,prob,temp
-"""
+# timelapse.py - 每 10 分钟抓一帧存盘，长时间采数据用
+# 机器没有 RTC，时间当文件名会撞车，所以用递增序号，序号存在 seq.txt 里，重启也不重头。
 import json
 import os
 import time
@@ -17,11 +11,9 @@ URL_SNAP = "http://127.0.0.1:8080/snap"
 URL_SERIAL = "http://127.0.0.1:8080/serial"
 PERIOD = int(os.environ.get("PERIOD", "600"))
 
-
 def get(url, timeout=6):
     with urllib.request.urlopen(url, timeout=timeout) as r:
         return r.read()
-
 
 def read_seq():
     try:
@@ -30,11 +22,9 @@ def read_seq():
     except Exception:
         return 0
 
-
 def write_seq(n):
     with open(SEQ_FILE, "w") as f:
         f.write(str(n))
-
 
 def main():
     if not os.path.isdir(OUT):
@@ -71,6 +61,5 @@ def main():
         except Exception as e:
             print("fail", seq, repr(e), flush=True)
         time.sleep(PERIOD)
-
 
 main()

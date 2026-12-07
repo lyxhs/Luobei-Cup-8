@@ -1,15 +1,10 @@
-"""signlock.py - 自动锁定灯牌并等比放大（不改变形状）
-
-思路：灯牌 = 一堆等距的亮点点阵。所以不用"找红色块"（会被场地红道具骗），
-而是找亮点 -> 按点距做单链聚类 -> 取最大的一簇 -> 外接框扩 1.3 倍取正方形裁切。
-正方形裁切 + 正方形输入（FIT_CONTAIN）= 不拉伸、不变形。
-纯逻辑，不 import maix，方便在电脑上单测。
-"""
+# signlock.py - 锁定灯牌并等比放大
+# 灯牌 = 一堆等距亮点。找亮点 -> 按点距聚类 -> 取最大簇 -> 外接框扩 1.3 倍取正方形。
+# 正方形裁切配正方形输入，形状不拉伸。纯逻辑，不 import maix。
 import math
 
-# LED 灯点：亮度高，芯偏黄绿（过曝），红面板 b 低 a 高
+# 灯点：亮，芯过曝偏黄绿
 TH_DOT = [[62, 100, -25, 45, 8, 127], [45, 100, 40, 127, 25, 127]]
-# 兜底：暗一点的灯点（远距离、曝光低时）
 TH_DOT_LOW = [[40, 100, -30, 50, 5, 127]]
 TH_RED = [[15, 100, 35, 127, 15, 127]]
 
@@ -17,11 +12,8 @@ MIN_DOTS = 10
 MAX_DOTS = 120
 PAD = 1.30
 
-
 def _dots(img, th, area_min=2, max_side=48):
-    """找候选灯点。注意必须设上限：area_threshold 太小的时候 640x480 上会返回
-    几千个噪点，而 _cluster 是 O(n^2) 的纯 Python，会把整台机器拖死（实测 load 飙到 4.5、
-    HTTP 全部超时）。所以这里既过滤尺寸，也硬性截断数量。"""
+    # 必须限数量：阈值太松时 640x480 上会出几千个点，聚类是 O(n^2)，能把整机拖死
     pts = []
     try:
         blobs = img.find_blobs(th, area_threshold=area_min, merge=True)
@@ -39,7 +31,6 @@ def _dots(img, th, area_min=2, max_side=48):
     for _a, cx, cy in cand:
         pts.append((cx, cy))
     return pts
-
 
 def _cluster(pts):
     n = len(pts)
@@ -75,10 +66,8 @@ def _cluster(pts):
         groups.setdefault(find(i), []).append(pts[i])
     return max(groups.values(), key=len) if groups else []
 
-
 def _red_box(img):
-    """兜底：远距离时灯点糊在一起、点不出簇，就先找"最亮的红色区域"当牌子。
-    亮的是 LED 牌（meanL 60+），暗的是场地涂红道具（meanL 20 左右）。"""
+    # 远距离点糊在一起时的兜底：找最亮的红色区域。LED 牌 meanL 60+，场地红道具 20 左右。
     try:
         reds = img.find_blobs(TH_RED, area_threshold=200, merge=True)
     except Exception:
@@ -105,10 +94,8 @@ def _red_box(img):
     y = int(max(0, min(img.height() - side, cy - side / 2.0)))
     return (x, y, int(side)), int(best[2] * best[3])
 
-
 def detect(img):
-    """返回 (box, info)。box = (x, y, side) 正方形；info 里是点数和点距，方便调参与排查。
-    先按点阵聚类（最可靠），失败了再用红色自发光区域兜底。"""
+    # 返回 (box, info)，box 是 (x, y, side)。先按点阵聚类，不行再用红色区域兜底。
     for th, area_min in ((TH_DOT, 2), (TH_DOT_LOW, 1)):
         pts = _dots(img, th, area_min=area_min)
         grp = _cluster(pts)
