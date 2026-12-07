@@ -33,7 +33,7 @@ class Decider:
             return []
         weight = prob if agree else prob * DISAGREE_SCALE
         self.hist.append((label, weight, bool(agree)))
-        del self.hist[:-VOTE_N]
+        self.hist = self.hist[-VOTE_N:]
 
         votes = {}
         agree_cnt = {}

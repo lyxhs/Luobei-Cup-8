@@ -44,9 +44,9 @@ run_lock = threading.Lock()
 img_lock = threading.Lock()
 enc_lock = threading.Lock()
 nn_lock = threading.Lock()
-last_bgr = [None]
-last_jpg = [b""]
-last_shot = [b""]
+last_bgr = None
+last_jpg = b""
+last_shot = b""
 TH_ROOT = "/root/dataset"
 
 # 串口给电控：AA 55 | 01 | CMD | DATA | CRC8，115200 8N1
@@ -574,6 +574,7 @@ $("shot").addEventListener("click",async ev=>{
 """
 
 def handle(conn):
+    global last_view, last_bgr, last_shot
     try:
         req = conn.recv(4096).decode("utf-8", "ignore")
         if not req:
@@ -592,9 +593,9 @@ def handle(conn):
             http(conn, 410, "text/plain", "stream disabled, use /snap polling")
         elif path == "/snap":
             # 回常驻循环缓存的帧，不抢相机
-            last_view[0] = pytime.time()
+            last_view = pytime.time()
             with img_lock:
-                data = last_jpg[0]
+                data = last_jpg
             if not data:
                 data = jpeg_bytes(grab(), 70)
             http(conn, 200, "image/jpeg", data)
@@ -612,8 +613,8 @@ def handle(conn):
                                      "top": [], "lights": {}, "light": None, "ms": 0})
                     return
                 with img_lock:
-                    last_bgr[0] = bgr
-                    last_shot[0] = jpeg_bytes(bgr, 75)
+                    last_bgr = bgr
+                    last_shot = jpeg_bytes(bgr, 75)
             finally:
                 run_lock.release()
             apply_result(result)
@@ -655,7 +656,7 @@ def handle(conn):
                              "temp": read_temp()})
         elif path == "/last.jpg":
             with img_lock:
-                data = last_shot[0]
+                data = last_shot
             if data:
                 http(conn, 200, "image/jpeg", data)
             else:
@@ -665,7 +666,7 @@ def handle(conn):
                 x = int(q.get("x", ["0"])[0])
                 y = int(q.get("y", ["0"])[0])
                 with img_lock:
-                    bgr = last_bgr[0]
+                    bgr = last_bgr
                 if bgr is None:
                     bgr = grab()
                 x = max(0, min(bgr.width() - 1, x))
@@ -704,10 +705,11 @@ auto_state = {"frames": 0, "loops": 0, "jpeg_age": 0.0}
 AUTO_DIGIT_EVERY = 4
 AUTO_TARGET_DT = 0.20
 AUTO_FAST_DT = 0.10
-last_view = [0.0]
+last_view = 0.0
 
 def auto_loop():
     # 常驻：灯每圈看，数字隔几圈看一次，变了才发。没人看网页就不编码 JPEG。
+    global last_bgr, last_jpg
     print("AUTO loop start", flush=True)
     n = 0
     while not auto_stop.is_set():
@@ -719,11 +721,11 @@ def auto_loop():
                 small = img.resize(320, 240)
             except Exception:
                 small = img
-            watching = (t0 - last_view[0]) < 2.0
+            watching = (t0 - last_view) < 2.0
             if watching:
                 with img_lock:
-                    last_bgr[0] = img
-                    last_jpg[0] = jpeg_bytes(small, 55)
+                    last_bgr = img
+                    last_jpg = jpeg_bytes(small, 55)
             light, lights = lights_of(small, img.width(), img.height())
             apply_light(light, lights)
             auto_state["loops"] += 1
@@ -743,7 +745,7 @@ def auto_loop():
         except Exception as exc:
             print("auto error:", exc, flush=True)
             pytime.sleep(0.5)
-        target = AUTO_FAST_DT if (pytime.time() - last_view[0]) < 2.0 else AUTO_TARGET_DT
+        target = AUTO_FAST_DT if (pytime.time() - last_view) < 2.0 else AUTO_TARGET_DT
         dt = pytime.time() - t0
         if dt < target:
             pytime.sleep(target - dt)
