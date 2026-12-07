@@ -39,29 +39,33 @@ do_stop() {
     echo "== 停当前视觉程序 =="
     stop_pat "$MINE"
     stop_pat "$WEB"
-    wait_gone
+    if ! wait_gone; then
+        echo "== 没停干净，不往下走 =="
+        return 1
+    fi
     echo "== 停定时拍照（timelapse 会抢相机）=="
     [ -x /etc/init.d/S98timelapse ] && sh /etc/init.d/S98timelapse stop 2>/dev/null
     command -v pkill >/dev/null 2>&1 && pkill -f timelapse.py 2>/dev/null
     sleep 1
+    return 0
 }
 
 case "$1" in
 mine)
-    do_stop
+    do_stop || exit 1
     echo "== 起我的：$MINE =="
     cd /root && nohup python3 -u "$MINE" > /tmp/mine.log 2>&1 &
     sleep 8
     echo "--- /tmp/mine.log（前 12 行）---"
-    tail -12 /tmp/mine.log
+    tail -12 /tmp/mine.log 2>/dev/null || echo "  (没有日志，可能没起来)"
     ;;
 web)
-    do_stop
+    do_stop || exit 1
     echo "== 起队里的：$WEB =="
     cd /root && nohup python3 -u "$WEB" > /tmp/web.log 2>&1 &
     sleep 8
     echo "--- /tmp/web.log（前 12 行）---"
-    tail -12 /tmp/web.log
+    tail -12 /tmp/web.log 2>/dev/null || echo "  (没有日志，可能没起来)"
     ;;
 stop)
     do_stop
