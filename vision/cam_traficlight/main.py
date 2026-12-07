@@ -290,6 +290,21 @@ class MainUart:
             print("[串口] 已关闭（ENABLE_UART = False）")
             return
 
+        # 引脚映射：UART1(ttyS1) 的 A19/A18 出厂不是串口功能，
+        # 不显式设置的话串口能"打开"、数据却发不到引脚上（Sipeed 文档明确要求）
+        _pinmap = {
+            "/dev/ttyS0": ("A16", "UART0_TX", "A17", "UART0_RX"),
+            "/dev/ttyS1": ("A19", "UART1_TX", "A18", "UART1_RX"),
+        }.get(dev)
+        if _pinmap is not None:
+            try:
+                from maix import pinmap
+                pinmap.set_pin_function(_pinmap[0], _pinmap[1])
+                pinmap.set_pin_function(_pinmap[2], _pinmap[3])
+                print(f"[串口] 引脚 {_pinmap[0]}={_pinmap[1]}, {_pinmap[2]}={_pinmap[3]}")
+            except Exception as e:
+                print("[串口] 引脚映射失败:", e)
+
         try:
             from maix import uart
             self.ser = uart.UART(dev, baud)
