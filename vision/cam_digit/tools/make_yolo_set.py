@@ -37,12 +37,14 @@ def main():
     for i, name in enumerate(names):
         img = image.load(os.path.join(SRC, name))
         W, H = img.width(), img.height()
-        box = signlock.detect(img)
+        box, _info = signlock.detect(img)
         if box is None:
             failed.append(name)
             continue
 
-        x, y, w, h = box
+        # signlock 给的是正方形 (x, y, side)，YOLO 要 x/y/w/h —— 方框直接当 w=h=side
+        x, y, w = int(box[0]), int(box[1]), int(box[2])
+        h = w
         # 框太小（远处糊成一小团）对检测器没意义，也不许进训练集
         if w < 24 or h < 24:
             too_small += 1

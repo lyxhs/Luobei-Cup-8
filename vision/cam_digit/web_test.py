@@ -10,6 +10,7 @@ import time as pytime
 from urllib.parse import parse_qs, urlparse
 
 import decide
+import detbox
 import serial6
 import signlock
 from maix import camera, image, nn
@@ -127,7 +128,7 @@ GATE_BIG_SIDE = 0.35
 # 宁可发 00 让车知道"没看清"。60 像素≈画面宽度十分之一，可按现场改 SIGN_MIN_W。
 SIGN_MIN_W = int(os.environ.get("SIGN_MIN_W", "60"))
 gate_stat = {"gated": 0, "scene": None}
-lock_stat = {"dots": 0, "box": None, "w": 0}
+lock_stat = {"dots": 0, "box": None, "w": 0, "how": "", "score": 0.0}
 last_lock = None
 
 def size_gate():
@@ -255,8 +256,10 @@ def two_view_top(img, allow_roi=True):
     box = None
     if allow_roi:
         try:
-            box, info = signlock.detect(img)
+            box, info = detbox.detect(img)
             lock_stat["dots"] = info.get("dots", 0)
+            lock_stat["how"] = info.get("how", "")
+            lock_stat["score"] = info.get("score", 0.0)
             lock_stat["box"] = box
             lock_stat["w"] = box[2] if box else 0
         except Exception:
@@ -452,6 +455,9 @@ def analyze(use_roi=True):
     too_small, sign_w = size_gate()
     if too_small:
         g_ok = False
+    # 检测模型说有牌且分数够，就别让点阵闸门再拦一次：它比"数亮点"更懂目标
+    if (not g_ok) and lock_stat.get("how") == "yolo" and (lock_stat.get("score") or 0.0) >= 0.4:
+        g_ok = True
     scene = dict(scene or {})
     scene["w"] = sign_w
     gate_stat["scene"] = scene
