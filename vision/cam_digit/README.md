@@ -90,6 +90,18 @@ ssh root@10.182.88.1 "sh /root/startvision.sh"
 开机自启走 `/etc/init.d/S99web_test`（见 `tools/`）。**别用 `kill -9`**：硬杀会卡死相机 VI，
 之后只能断电重启。
 
+要临时关掉自启（把相机让给别的程序调试），用 `tools/disable_autostart.sh`：
+
+```bash
+sh /root/disable_autostart.sh off     # 关自启 + 停进程
+sh /root/disable_autostart.sh status  # 看状态
+sh /root/disable_autostart.sh on      # 恢复
+```
+
+> ⚠ 这台机器的 `/etc/init.d/rcS` 用 `S??*` 通配启动，**改成 `.off` 后缀照样会跑**
+> （实测进程表里抓到过 `{S98timelapse.of} /bin/sh /etc/init.d/S98timelapse.off start`）。
+> 所以脚本是把文件**移出** `/etc/init.d/` 到 `/root/boot_disabled/`，不是改名。
+
 网页：`http://<相机IP>:8080/`，`/serial` 直接给当前的 `frame_light` / `frame_route` 十六进制，
 跟上面那张表逐字节对照即可。
 
