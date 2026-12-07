@@ -46,8 +46,6 @@ static float    s_circle_ms = 0.0f;     /* 进入 RUN 之后累计的毫秒数 *
 static uint8_t  s_boost_done = 0U;
 static uint16_t s_boost_base = 0U;
 
-static int min_time = -1;
-
 /* 原地保持（红绿灯停车）：1 = 冻结状态机，输出零速度 */
 static uint8_t  s_hold = 0U;
 
@@ -221,6 +219,9 @@ static int Task_CirclePhaseActive(void) {
 
 static int Task_TurnLogicEnabled(void) {
     if (s_mission_enabled) {
+        if (s_mission_cfg.route == 3U) {
+            return (s_phase == TASK_PHASE_FINISH);
+        }
         return (s_phase == TASK_PHASE_ROUTE_SELECT ||s_phase == TASK_PHASE_ROUTE_RUN||s_phase == TASK_PHASE_FINISH);
     }
     return !Task_Circle_SuppressTurn();
@@ -242,7 +243,11 @@ static void Task_StartTurnEx(int left, float wz, float time_s) {
     s_turn_delay_time = 45;
     s_turn_timer = 0.0f;
     Tracking_PID_Reset();
-    s_state = left ? TASK_TURN_LEFT : TASK_TURN_RIGHT;
+    if (left) {
+        s_state = TASK_TURN_LEFT;
+    }else {
+        s_state = TASK_TURN_RIGHT;
+    }
 }
 
 static void Task_StartTurn(int left) {
@@ -267,7 +272,6 @@ static void Task_Phase_Tick(TaskGrayState_t gray) {
         }
         if (s_phase_cnt >= s_mission_cfg.confirm_n) {
             s_phase_cnt = 0U;
-            min_time = 0;
             if (s_mission_cfg.route == 1U) {
                 Task_StartTurn(1);
             } else if (s_mission_cfg.route == 3U) {
@@ -278,11 +282,8 @@ static void Task_Phase_Tick(TaskGrayState_t gray) {
         break;
 
     case TASK_PHASE_ROUTE_RUN:
-        if (min_time >= 0&&min_time < 10000) {
-            min_time+=1;
-        }
         if (s_mission_cfg.route == 1U) {
-            if ((gray == TaskGray_TurnRight||BSP_Gray_MidThree())&&min_time >= 800) {
+            if (gray == TaskGray_TurnRight||BSP_Gray_MidThree()) {
                 if (s_phase_cnt < 65535U) { s_phase_cnt++; }
             } else {
                 s_phase_cnt = 0U;
@@ -293,7 +294,7 @@ static void Task_Phase_Tick(TaskGrayState_t gray) {
                 s_phase = TASK_PHASE_CIRCLE;
                 Task_CircleReset();
             }
-        } else if (s_mission_cfg.route == 3U&&min_time >= 800) {
+        } else if (s_mission_cfg.route == 3U) {
             if (gray == TaskGray_TurnLeft) {
                 if (s_phase_cnt < 65535U) { s_phase_cnt++; }
             } else {
@@ -380,7 +381,6 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
                       GrayCirclePattern_t circle_pattern) {
     BodyVel_t out = { 0.0f, 0.0f, 0.0f };
 
-    /* 保持状态：只输出零速度，不推进任何计时和阶段 */
     if (s_hold != 0U) {
         return out;
     }

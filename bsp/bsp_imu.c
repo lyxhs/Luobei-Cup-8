@@ -1,4 +1,4 @@
-/* BMI088 六轴 IMU 驱动：SPI1（PA5/6/7），CSB1=PC1 加速度计，CSB2=PC0 陀螺仪 */
+/* BMI088 六轴 IMU 驱动：SPI1（PA5/6/7），CSB1=PA4 加速度计，CSB2=PA3 陀螺仪 */
 
 #include "bsp_imu.h"
 #include "main.h"
@@ -31,11 +31,11 @@ static uint8_t s_ready = 0U;
 static float   s_zero_dps[3] = { 0.0f, 0.0f, 0.0f };
 
 static void cs_acc(uint8_t on) {
-    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_1, on ? GPIO_PIN_RESET : GPIO_PIN_SET);
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, on ? GPIO_PIN_RESET : GPIO_PIN_SET);
 }
 
 static void cs_gyr(uint8_t on) {
-    HAL_GPIO_WritePin(GPIOC, GPIO_PIN_0, on ? GPIO_PIN_RESET : GPIO_PIN_SET);
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_3, on ? GPIO_PIN_RESET : GPIO_PIN_SET);
 }
 
 static void spi_xfer(const uint8_t *tx, uint8_t *rx, uint16_t n) {

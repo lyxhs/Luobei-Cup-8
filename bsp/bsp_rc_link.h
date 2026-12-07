@@ -3,12 +3,12 @@
 //
 // LoRa 遥控接收链路（车端）。协议与硬件组交接包 rclink.c 一致，收发两端通用
 //
-// 硬件：DX-LR32-433T22D 接 UART4（H3 座），115200 8N1，模块 M0/M1 必须接 GND
+// 硬件：DX-LR32-433T22D 接 UART5（U10 LoRa 座，PC12=TX / PD2=RX），115200 8N1，模块 M0/M1 必须接 GND
 // 帧格式：0xAA 0x55 | LEN | CMD | DATA | CRC8（多项式 0x07，初值 0，覆盖 LEN+CMD+DATA，小端）
 // CMD：0x01 摇杆(int16 x,y,w，±1000) 0x02 按键(u8) 0x03 模式(u8) 0x10 心跳
 //
 // 用法：BSP_Rc_Init() 上电调一次；主循环每拍调 BSP_Rc_Task()；BSP_Rc_Get() 取数据副本
-//       接收走 UART4 中断（逐字节喂状态机），主循环只做失联检测。
+//       接收走 UART5 中断（逐字节喂状态机），主循环只做失联检测。
 //
 
 #ifndef LUOBEI_CUP_8_BSP_RC_LINK_H
@@ -35,13 +35,13 @@ typedef struct {
 
 extern volatile uint32_t Rc_Bytes_Val;   /* 观测口：累计收到的原始字节数，CubeMonitor 直接按名添加 */
 
-/** @brief 初始化链路：UART4 重配为 115200 并清状态。上电调一次 */
+/** @brief 初始化链路：UART5 重配为 115200 并清状态。上电调一次 */
 void BSP_Rc_Init(void);
 
 /** @brief 链路一拍：失联检测（300ms 无帧置 alive=0）。主循环每拍调用 */
 void BSP_Rc_Task(void);
 
-/** @brief UART4 接收中断服务，由 UART4_IRQHandler 调用 */
+/** @brief UART5 接收中断服务，由 UART5_IRQHandler 调用 */
 void BSP_Rc_IrqHandler(void);
 
 /** @brief 取最新遥控数据副本（无帧时各字段保持最后一次值，alive 标识新鲜度） */

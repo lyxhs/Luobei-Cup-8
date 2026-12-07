@@ -8,7 +8,7 @@
 #include "bsp_rc_link.h"
 #include "main.h"
 
-extern UART_HandleTypeDef huart4;   /* CubeMX 生成，引脚 PC10/PC11 → H3 座 */
+extern UART_HandleTypeDef huart5;   /* CubeMX 生成，引脚 PC12/PD2 → U10（LoRa 座） */
 
 #define RC_FRAME_H0        0xAAu
 #define RC_FRAME_H1        0x55u
@@ -108,8 +108,8 @@ static void feed(uint8_t b) {
 
 void BSP_Rc_Init(void) {
     /* CubeMX 默认 921600，LoRa 模块固定 115200，这里重配 */
-    huart4.Init.BaudRate = 115200;
-    (void)HAL_UART_Init(&huart4);
+    huart5.Init.BaudRate = 115200;
+    (void)HAL_UART_Init(&huart5);
 
     s_rc.vx = 0;
     s_rc.vy = 0;
@@ -126,19 +126,19 @@ void BSP_Rc_Init(void) {
 
     /* 接收必须走中断：主循环一拍约 10ms，115200 下这段时间线上最多可到 100 字节，
        纯轮询每拍只取得到 1 字节，整帧永远拼不齐。 */
-    __HAL_UART_CLEAR_OREFLAG(&huart4);
-    __HAL_UART_ENABLE_IT(&huart4, UART_IT_RXNE);
-    __HAL_UART_ENABLE_IT(&huart4, UART_IT_ERR);   /* ORE 也要能进中断，否则溢出后停收 */
-    HAL_NVIC_SetPriority(UART4_IRQn, 5, 0);
-    HAL_NVIC_EnableIRQ(UART4_IRQn);
+    __HAL_UART_CLEAR_OREFLAG(&huart5);
+    __HAL_UART_ENABLE_IT(&huart5, UART_IT_RXNE);
+    __HAL_UART_ENABLE_IT(&huart5, UART_IT_ERR);   /* ORE 也要能进中断，否则溢出后停收 */
+    HAL_NVIC_SetPriority(UART5_IRQn, 5, 0);
+    HAL_NVIC_EnableIRQ(UART5_IRQn);
 }
 
-/* UART4 接收中断：直接读 DR，不经过 HAL 状态机 */
+/* UART5 接收中断：直接读 DR，不经过 HAL 状态机 */
 void BSP_Rc_IrqHandler(void) {
-    if (__HAL_UART_GET_FLAG(&huart4, UART_FLAG_RXNE) != RESET) {
-        feed((uint8_t)(huart4.Instance->DR & 0xFFu));
-    } else if (__HAL_UART_GET_FLAG(&huart4, UART_FLAG_ORE) != RESET) {
-        (void)huart4.Instance->DR;   /* 读 SR 后读 DR 清 ORE */
+    if (__HAL_UART_GET_FLAG(&huart5, UART_FLAG_RXNE) != RESET) {
+        feed((uint8_t)(huart5.Instance->DR & 0xFFu));
+    } else if (__HAL_UART_GET_FLAG(&huart5, UART_FLAG_ORE) != RESET) {
+        (void)huart5.Instance->DR;   /* 读 SR 后读 DR 清 ORE */
     }
 }
 
