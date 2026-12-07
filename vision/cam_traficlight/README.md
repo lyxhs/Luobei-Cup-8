@@ -47,15 +47,21 @@ python3 main.py
 |---|---|
 | 设备 | `/dev/ttyS1`（`ttyS0` 被 MaixVision / comm 协议占用，**别用**） |
 | 波特率 | 115200，8N1 |
-| 帧格式 | `0xAA <code> 0x55`（3 字节） |
-| 频率 | 10 Hz（`SEND_INTERVAL_MS = 100`） |
+| 帧格式 | `AA 55 LEN CMD DATA CRC8`（本例共 5 字节） |
+| 命令字 | `CMD = 0x22`（红绿灯），`LEN = 0x01`（1 字节数据） |
+| 校验 | CRC8，多项式 `0x07`、初值 `0x00`，覆盖 `LEN + CMD + DATA` |
+| 频率 | 2 Hz（`SEND_INTERVAL_MS = 500`）；**没灯也照发 `00`，不能停发** |
 
-| code | 含义 |
+| DATA | 含义 |
 |---|---|
 | `0x00` | 灭 / 无目标 |
 | `0x01` | 红 |
-| `0x02` | 黄 |
-| `0x03` | 绿 |
+| `0x02` | 绿 |
+| `0x03` | 黄 |
+
+> ⚠️ **绿灯是 `0x02`、黄灯是 `0x03`** —— 这是电控 2026-12 改版后的顺序，
+> 跟老版本（黄 `0x02`、绿 `0x03`）正好相反，改代码时最容易踩。
+> 帧例：灭 `AA 55 01 22 00 EF`／红 `AA 55 01 22 01 E8`／绿 `AA 55 01 22 02 E1`／黄 `AA 55 01 22 03 E6`。
 
 丢目标后先保持 300 ms 再报 `0x00`，避免单帧漏检让颜色在「红 / 灭」之间乱跳。
 
@@ -84,8 +90,39 @@ HSV 阈值在 `ColorJudge.__init__` 里（`v_highlight` / `s_min` / `h_red` / `h
    需要在电控侧加 `HAL_GetTick() - last_rx > 300 → 置 0xFF`。
 3. **验证集太小**（9 张）：val_acc = 1.0 说明不了现场泛化，换场地/光照前建议补样本重训。
 
+## 与队里数字识别程序共存（同一台相机）
+
+相机同一时间只能有一个进程用，切之前必须停干净，**别用 `kill -9`**（会让 VI 卡死，只能断电）。
+
+设备上放两个入口：
+
+| 谁 | 路径 | 协议 |
+|---|---|---|
+| 本程序（红绿灯） | `/root/mine_main.py` | `AA 55 LEN CMD DATA CRC8` |
+| 队里数字识别 | `/root/web_test.py` | `AA <code> 55`（旧） |
+
+用 `tools/vision_switch.sh` 切换：
+
+```bash
+scp tools/vision_switch.sh root@10.182.88.1:/root/
+ssh root@10.182.88.1 "sh /root/vision_switch.sh mine"    # 起本程序
+ssh root@10.182.88.1 "sh /root/vision_switch.sh web"     # 起数字识别
+ssh root@10.182.88.1 "sh /root/vision_switch.sh status"  # 看谁在跑
+```
+
+开机自启的两项要先关掉，否则会抢相机：
+
+```bash
+mv /etc/init.d/S99web_test /etc/init.d/S99web_test.off      # 关掉数字识别自启
+mv /etc/init.d/S98timelapse /etc/init.d/S98timelapse.off    # 关掉定时拍照
+# 要恢复就把 .off 去掉
+```
+
+日志：`/tmp/mine.log`、`/tmp/web.log`。
+
 ## 版本记录
 
 | 版本 | 模型 | 说明 |
 |---|---|---|
-| light1.5 | 333606 | 三类（红/黄/绿），并入原 `main_with_color.py`，串口改为 `0xAA..0x55` 帧 |
+| light1.5 | 333606 | 三类（红/黄/绿），并入原 `main_with_color.py` |
+| light1.6 | 333606 | 串口升级为 `AA 55 LEN CMD DATA CRC8`（CMD `0x22`），与电控 2026-12 版 `bsp_vision_uart.c` 对齐；灯色改为绿 `02`／黄 `03` |
