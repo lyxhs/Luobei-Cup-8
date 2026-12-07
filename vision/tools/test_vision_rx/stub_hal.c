@@ -1,17 +1,12 @@
-/**
- * HAL 桩函数
- *
- * 作用：让固件代码以为自己在一个真板子上跑。
- *  - HAL_GetTick() 返回一个我们可以手动推进的毫秒计数
- *  - HAL_UART_Receive_IT() 只记下"下一次收到字节往哪儿写"
- *  - 中断回调不靠真中断，由测试代码直接调用
- */
+// HAL 桩：让固件以为自己在板子上跑。
+// GetTick 返回能手动加的毫秒，Receive_IT 只记住"下次字节往哪写"，
+// 中断回调由测试代码自己调。
 #include "main.h"
 #include <stddef.h>
 
-uint8_t *g_rx_buf = NULL;   /* HAL 收到字节要写的位置（就是驱动里的 s_rx_byte） */
+uint8_t *g_rx_buf = NULL;   // 就是驱动里的 s_rx_byte
 uint16_t g_rx_len = 0;
-uint32_t g_ms = 0;          /* 假的系统毫秒数，测试里手动 += 10 */
+uint32_t g_ms = 0;
 
 uint32_t HAL_GetTick(void) { return g_ms; }
 
@@ -27,5 +22,4 @@ HAL_StatusTypeDef HAL_UART_Receive_IT(UART_HandleTypeDef *h, uint8_t *p, uint16_
   return HAL_OK;
 }
 
-/* 驱动里 extern 的就是这个 */
 UART_HandleTypeDef huart4 = { (UART_TypeDef *)0x40004C00u };

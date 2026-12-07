@@ -1,12 +1,11 @@
 #!/bin/sh
-# MaixCAM 视觉程序切换脚本
-# 相机同一时间只能有一个进程用，切之前必须先停干净，否则 VI 会挂（只能断电重启）
-#
-# 用法：sh vision_switch.sh mine|web|stop|status
-#   mine   = 我的红绿灯程序（/root/mine_main.py，新协议 AA 55 LEN CMD DATA CRC8）
-#   web    = 队里的数字识别程序（/root/web_test.py，旧协议 AA <code> 55）
-#   stop   = 只停，不起
-#   status = 看现在谁在跑
+# 在相机上切换视觉程序。相机同一时间只认一个进程，切之前必须停干净，
+# 否则 VI 会卡住，只能断电重启。
+#   sh vision_switch.sh mine|web|stop|status
+#   mine   我的红绿灯程序，发新协议 AA 55 LEN CMD DATA CRC8
+#   web    队里的数字识别程序，发旧协议 AA <code> 55
+#   stop   只停不起
+#   status 看看现在谁在跑
 
 MINE=/root/mine_main.py
 WEB=/root/web_test.py
@@ -17,7 +16,7 @@ pids_of() {
 
 stop_pat() {
     for pid in $(pids_of "$1"); do
-        echo "  SIGTERM $pid  ($1)"
+        echo "  SIGTERM $pid ($1)"
         kill "$pid" 2>/dev/null
     done
 }
@@ -31,19 +30,19 @@ wait_gone() {
         sleep 1
         i=$((i + 1))
     done
-    echo "  ⚠ 12 秒还没退干净。别用 kill -9，会让相机 VI 卡死，只能断电"
+    echo "  等了 12 秒还没退干净，别用 kill -9，会把相机 VI 弄死"
     return 1
 }
 
 do_stop() {
-    echo "== 停当前视觉程序 =="
+    echo "停当前视觉程序"
     stop_pat "$MINE"
     stop_pat "$WEB"
     if ! wait_gone; then
-        echo "== 没停干净，不往下走 =="
+        echo "没停干净，不往下走"
         return 1
     fi
-    echo "== 停定时拍照（timelapse 会抢相机）=="
+    echo "停定时拍照，它也会来抢相机"
     [ -x /etc/init.d/S98timelapse ] && sh /etc/init.d/S98timelapse stop 2>/dev/null
     command -v pkill >/dev/null 2>&1 && pkill -f timelapse.py 2>/dev/null
     sleep 1
@@ -53,19 +52,17 @@ do_stop() {
 case "$1" in
 mine)
     do_stop || exit 1
-    echo "== 起我的：$MINE =="
+    echo "起 mine: $MINE"
     cd /root && nohup python3 -u "$MINE" > /tmp/mine.log 2>&1 &
     sleep 8
-    echo "--- /tmp/mine.log（前 12 行）---"
-    tail -12 /tmp/mine.log 2>/dev/null || echo "  (没有日志，可能没起来)"
+    tail -12 /tmp/mine.log 2>/dev/null || echo "  没有日志，可能没起来"
     ;;
 web)
     do_stop || exit 1
-    echo "== 起队里的：$WEB =="
+    echo "起 web: $WEB"
     cd /root && nohup python3 -u "$WEB" > /tmp/web.log 2>&1 &
     sleep 8
-    echo "--- /tmp/web.log（前 12 行）---"
-    tail -12 /tmp/web.log 2>/dev/null || echo "  (没有日志，可能没起来)"
+    tail -12 /tmp/web.log 2>/dev/null || echo "  没有日志，可能没起来"
     ;;
 stop)
     do_stop

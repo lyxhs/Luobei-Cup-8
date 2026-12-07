@@ -1,6 +1,5 @@
 #!/bin/sh
-# 编译并运行视觉串口接收端自测
-# 依赖：gcc（WSL / Linux / macOS 都行；Windows 可用 MinGW）
+# 编译并跑接收端自测。gcc 就行，WSL / Linux / macOS / MinGW 都能编。
 set -e
 cd "$(dirname "$0")"
 
