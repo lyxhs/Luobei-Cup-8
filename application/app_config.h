@@ -75,6 +75,8 @@
 /* ==================== 10. 路线选择（任务阶段机）==================== */
 /* 路线号 1=右转 2=直行 3=左转（进选路区后按它走） */
 #define CFG_ROUTE_CONFIRM_N  3    /* 路口标记要连续看到几拍才认（防压线抖动误判） */
+#define CFG_ROUTE_DEFAULT    3    /* 号码牌没识别出来时的回退路线（1右 2直 3左） */
+#define CFG_ROUTE_WAIT_MS    3000 /* 发车后最多等号码牌多久，超时按回退路线走 */
 #define CFG_FINISH_VX        0.4f /* 出圈再转完直角弯后巡航的速度 m/s，0=不提速 */
 
 /* ==================== 11. 遥控（LoRa，bsp_rc_link）==================== */
@@ -87,13 +89,13 @@
 #define CFG_RC_LOST_STOP_MS       800      /* 失联后停车多久转回自动循迹（0 = 立即回自动） */
 
 /* ==================== 12. 视觉（红绿灯 + 号码牌）==================== */
-/* 视觉每帧 3 字节：0xAA 数据 0x55；颜色 1红 2黄 3绿 0灭，数字 0x20+n */
-#define CFG_VISION_ROUTE_ENABLE   1       /* 1 = 用号码牌数字自动选路；0 = 只用 CFG_ROUTE */
+/* 视觉每帧 3 字节：0xAA 数据 0x55；颜色 1红 2绿 3黄 0灭，数字 1~9 */
+#define CFG_VISION_ROUTE_ENABLE   1       /* 1 = 用号码牌数字自动选路；0 = 只用 CFG_ROUTE_DEFAULT */
 #define CFG_VISION_DIGIT_STABLE_MS 200    /* 数字保持不变多久才认 */
 #define CFG_VISION_COLOR_STABLE_MS 250    /* 颜色保持不变多久才认（防单帧误判） */
 #define CFG_VISION_ALIVE_MS       1500    /* 多久没收到帧就认为视觉掉线（仅观测） */
 #define CFG_VISION_LIGHT_ENABLE   1       /* 1 = 红绿灯闸门生效；0 = 完全忽略颜色 */
-#define CFG_VISION_DEBUG          1       /* 1 = 台架联调：强制待机，绿灯慢速走、红/黄停；比赛必须改 0 */
+#define CFG_VISION_DEBUG          0       /* 1 = 台架联调：强制待机，绿灯慢速走、红/黄停；比赛必须改 0 */
 #define CFG_VISION_DEBUG_VX       0.12f   /* 台架绿灯前进速度 m/s */
 
 /* ==================== 13. 舵机（bsp_servo）==================== */
