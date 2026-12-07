@@ -66,6 +66,17 @@ volatile int Imu_GyrId_Val = 0;            /* 陀螺仪 CHIP_ID，正常 0x0F */
 static VelRamp_t s_vel_ramp;                       /* 车体目标速度斜坡 */
 static LPF_t     s_speed_lpf[MECANUM_WHEEL_COUNT]; /* 每轮转速反馈低通 */
 
+/* 轮位 -> 电机编号。mecanum 的下标是物理轮位（左前/右前/左后/右后），
+ * 板上电机编号 M1~M4 是另一个顺序（右边=M1/M2，左边=M3/M4），
+ * 必须过这层映射，否则转向相反、闭环发散成原地打转。数值见 app_config.h。 */
+static const uint8_t s_wheel_to_motor[MECANUM_WHEEL_COUNT] =
+{
+    [MECANUM_WHEEL_FL] = CFG_MAP_FL,
+    [MECANUM_WHEEL_RL] = CFG_MAP_RL,
+    [MECANUM_WHEEL_FR] = CFG_MAP_FR,
+    [MECANUM_WHEEL_RR] = CFG_MAP_RR,
+};
+
 int choose_way = 0;
 
 static const TaskCircleCfg_t s_circle_cfg = {
@@ -313,15 +324,16 @@ void Tracking_Motion(void) {
     VelRamp_Update(&s_vel_ramp, &target, CFG_CTRL_DT, &cmd);
     Mecanum_InverseLimited(cmd.vx, cmd.vy, cmd.wz, CFG_WHEEL_MAX_RPM, wheel_rpm);
 
-    for (int i = 0; i < 4; i++) {
-        float spd = LPF_Update(&s_speed_lpf[i], Motor_Speed[i]);
+    for (int i = 0; i < MECANUM_WHEEL_COUNT; i++) {
+        BSP_MotorId_t mid = (BSP_MotorId_t)s_wheel_to_motor[i];
+        float spd = LPF_Update(&s_speed_lpf[i], Motor_Speed[mid]);
         float out = PID_Calc(wheel_rpm[i], spd, CFG_CTRL_DT, i);
 
         if (wheel_rpm[i] > 0.0f && out < 0.0f) out = 0.0f;
         if (wheel_rpm[i] < 0.0f && out > 0.0f) out = 0.0f;
 
-        Output[i] = out;
-        BSP_Motor_SetDuty(i, out);
+        Output[mid] = out;      /* 和 Motor_Speed[] 一样按电机号排，方便对照 */
+        BSP_Motor_SetDuty(mid, out);
     }
 }
 

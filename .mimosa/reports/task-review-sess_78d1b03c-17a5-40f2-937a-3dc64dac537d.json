@@ -1,0 +1,144 @@
+{
+  "schema_version": "mimosa-task-review/v2",
+  "run_id": "20261207T161434447Z-80707-c863889fdc7f",
+  "run_status": "completed",
+  "errors": [],
+  "coverage": {
+    "schema_version": "mimosa-hook-coverage/v1",
+    "status": "complete",
+    "scope": "hook_observed_diff",
+    "baseline": {
+      "complete": true,
+      "captured_files": 146,
+      "candidate_limit": 5000,
+      "truncated": false,
+      "enumeration_error_count": 0,
+      "snapshot_error_count": 0,
+      "compensated_target_count": 2
+    },
+    "change_tracking": {
+      "touched_observed": 2,
+      "touched_retained": 2,
+      "truncated": false,
+      "bash_mutation": false,
+      "bash_discovered": 0,
+      "bash_discovery_limit": 80,
+      "bash_discovery_truncated": false
+    },
+    "candidates": {
+      "eligible_files": 2,
+      "selected_files": 2,
+      "limit": 20,
+      "truncated": false
+    },
+    "scanning": {
+      "required_files": 2,
+      "scanned_files": 2,
+      "skipped_files": 0,
+      "failed_files": 0,
+      "project_checks_required": 0,
+      "project_checks_completed": 0
+    },
+    "notification": {
+      "eligible_findings": 0,
+      "detailed_findings": 0,
+      "detail_limit": 3,
+      "truncated": false
+    },
+    "reason_counts": {},
+    "reasons": [],
+    "reasons_truncated": false
+  },
+  "generated_at": "2026-12-07T16:14:34.447Z",
+  "session_id": "sess_78d1b03c-17a5-40f2-937a-3dc64dac537d",
+  "target": ".",
+  "revision": "82f4349e0cc8bae3f407b53980b75b8386735b6b",
+  "rules_version": "unavailable",
+  "diff_hash": "26fb7e6c41539faa9af83df707b26c80bf973954f9dd9b508e54e320e56da4e1",
+  "diff": {
+    "algorithm": "sha256",
+    "changed_file_count": 2,
+    "changed_files": [
+      {
+        "file": "application/app_config.h",
+        "ranges": [
+          {
+            "start": 61,
+            "end": 61
+          },
+          {
+            "start": 63,
+            "end": 66
+          },
+          {
+            "start": 68,
+            "end": 71
+          }
+        ],
+        "before_hash": "5ee34fe551b626eaf805ceb73a43d54951647e14a8bc0477aa62d56778cebc5b",
+        "after_hash": "2fc3a4e092dcfa6e5d0565a39c050e5cdeb41b8077555bdd533021e832c71304"
+      },
+      {
+        "file": "application/Motion.c",
+        "ranges": [
+          {
+            "start": 329,
+            "end": 343
+          }
+        ],
+        "before_hash": "047f682e4089b1d6782cb48221d2d7fd07f75e9ca76f66810c4d0775e935240c",
+        "after_hash": "c4997b2cc7a507835803c97354e81e2d279693beb9bcead57726ed0810e1a0d6"
+      }
+    ]
+  },
+  "timing": {
+    "started_at": "2026-12-07T16:14:33.644Z",
+    "completed_at": "2026-12-07T16:14:34.447Z",
+    "duration_ms": 803,
+    "measurement": "hook_wall_clock"
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "model_calls": 0,
+    "measurement": "known-zero"
+  },
+  "telemetry": {
+    "schemaVersion": "mimosa-gate-telemetry/v1",
+    "profile": "gate",
+    "operation": "Stop",
+    "outcome": "complete",
+    "latencyMs": 803,
+    "peakMemoryBytes": 205406208,
+    "memoryMeasurement": "max-observed-process-rss",
+    "scannedFiles": 2,
+    "cache": {
+      "hits": 0,
+      "misses": 0,
+      "measurement": "not-applicable"
+    },
+    "denyCount": 0,
+    "tokens": {
+      "input": 0,
+      "output": 0,
+      "total": 0,
+      "modelCalls": 0,
+      "measurement": "known-zero"
+    }
+  },
+  "finding_count": 0,
+  "rewake_finding_count": 0,
+  "evidence_boundary": {
+    "scan": "candidate",
+    "static_fix_verification": "observed_static_only",
+    "runtime_verification": "not_performed"
+  },
+  "finding_events": [],
+  "findings": [],
+  "artifacts": {
+    "immutable_report": ".mimosa/reports/task-review-sess_78d1b03c-17a5-40f2-937a-3dc64dac537d-20261207T161434447Z-80707-c863889fdc7f.json",
+    "latest_report": ".mimosa/reports/task-review-sess_78d1b03c-17a5-40f2-937a-3dc64dac537d.json",
+    "history_summary": ".mimosa/history/run-20261207T161434447Z-80707-c863889fdc7f.json"
+  }
+}

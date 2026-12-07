@@ -8,11 +8,9 @@
   *     y 轴：车体向左为正
   *     omega：俯视逆时针（左转）为正，单位 rad/s
   *
-  *   轮速数组下标与 BSP_MotorId_t 的编号一致（按 PCB1 v1.0 的安装方式）：
-  *     [0] M1 左前 FL
-  *     [1] M2 左后 RL
-  *     [2] M3 右前 FR
-  *     [3] M4 右后 RR
+  *   轮速数组下标是"物理轮位"，不是电机编号：
+  *     [0] FL 左前   [1] RL 左后   [2] FR 右前   [3] RR 右后
+  *   具体轮位接的是几号电机由 app_config.h 的 CFG_MAP_* 决定，应用层负责映射。
   *
   *   轮速单位：rpm（减速箱输出轴），正值表示该轮驱动车体向前。
   *   几何单位：m。
@@ -34,14 +32,14 @@ extern "C" {
 #define MECANUM_WHEEL_COUNT     (4)
 
 /**
-  * @brief 轮速数组下标，与 BSP_MotorId_t 的 M1~M4 一一对应。
+  * @brief 轮速数组下标 = 物理轮位（不是 BSP 电机号，映射见 CFG_MAP_*）。
   */
 typedef enum
 {
-    MECANUM_WHEEL_FL = 0,   /**< M1：左前 */
-    MECANUM_WHEEL_RL = 1,   /**< M2：左后 */
-    MECANUM_WHEEL_FR = 2,   /**< M3：右前 */
-    MECANUM_WHEEL_RR = 3    /**< M4：右后 */
+    MECANUM_WHEEL_FL = 0,   /**< 左前轮 */
+    MECANUM_WHEEL_RL = 1,   /**< 左后轮 */
+    MECANUM_WHEEL_FR = 2,   /**< 右前轮 */
+    MECANUM_WHEEL_RR = 3    /**< 右后轮 */
 } Mecanum_WheelId_t;
 
 /**
