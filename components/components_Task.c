@@ -219,8 +219,6 @@ static int Task_CirclePhaseActive(void) {
 
 static int Task_TurnLogicEnabled(void) {
     if (s_mission_enabled) {
-        /* 3 号路：沿路段和进圈段全部由阶段机自己决定转弯，
-           通用直角检测等跑完圈（FINISH）再打开，避免抢在路口特殊分支之前转 90° */
         if (s_mission_cfg.route == 3U) {
             return (s_phase == TASK_PHASE_FINISH);
         }
@@ -245,7 +243,11 @@ static void Task_StartTurnEx(int left, float wz, float time_s) {
     s_turn_delay_time = 45;
     s_turn_timer = 0.0f;
     Tracking_PID_Reset();
-    s_state = left ? TASK_TURN_LEFT : TASK_TURN_RIGHT;
+    if (left) {
+        s_state = TASK_TURN_LEFT;
+    }else {
+        s_state = TASK_TURN_RIGHT;
+    }
 }
 
 static void Task_StartTurn(int left) {
@@ -379,7 +381,6 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
                       GrayCirclePattern_t circle_pattern) {
     BodyVel_t out = { 0.0f, 0.0f, 0.0f };
 
-    /* 保持状态：只输出零速度，不推进任何计时和阶段 */
     if (s_hold != 0U) {
         return out;
     }

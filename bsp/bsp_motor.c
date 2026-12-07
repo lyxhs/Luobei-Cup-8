@@ -10,17 +10,13 @@ extern TIM_HandleTypeDef htim3;
 extern TIM_HandleTypeDef htim5;
 extern TIM_HandleTypeDef htim8;
 
-/* Private types -------------------------------------------------------------*/
-/**
-  * @brief 单个电机的硬件资源映射。
-  */
 typedef struct
 {
-    TIM_HandleTypeDef *pwm;         /**< PWM 定时器句柄 */
-    uint32_t           pwm_channel; /**< PWM 通道 */
-    GPIO_TypeDef      *dir_port;    /**< 方向引脚端口（接 AT8236 IN1） */
-    uint16_t           dir_pin;     /**< 方向引脚 */
-    TIM_HandleTypeDef *enc;         /**< 编码器定时器句柄 */
+    TIM_HandleTypeDef *pwm;
+    uint32_t           pwm_channel;
+    GPIO_TypeDef      *dir_port;
+    uint16_t           dir_pin;
+    TIM_HandleTypeDef *enc;
 } BSP_MotorHw_t;
 
 static const BSP_MotorHw_t s_hw[BSP_MOTOR_COUNT] =
@@ -31,26 +27,21 @@ static const BSP_MotorHw_t s_hw[BSP_MOTOR_COUNT] =
     { &htim2, TIM_CHANNEL_4, GPIOB, GPIO_PIN_12, &htim8 },  /* M4 */
 };
 
-/* 交接包实测默认值，接线不同时用 Set*Invert 重新标定 */
 static const uint8_t s_drive_inv_default[BSP_MOTOR_COUNT] = { 1U, 1U, 0U, 0U };
 static const uint8_t s_enc_inv_default[BSP_MOTOR_COUNT]   = { 0U, 0U, 0U, 1U };
 
-/* 运行状态 */
-static uint16_t s_last_cnt[BSP_MOTOR_COUNT];    /* 上次读取的计数器值 */
-static float    s_speed_rpm[BSP_MOTOR_COUNT];   /* 滤波后转速 */
-static float    s_duty[BSP_MOTOR_COUNT];        /* 当前占空比（已应用方向取反） */
-static uint8_t  s_drive_inv[BSP_MOTOR_COUNT];   /* 输出方向取反标志 */
-static uint8_t  s_enc_inv[BSP_MOTOR_COUNT];     /* 编码器方向取反标志 */
+static uint16_t s_last_cnt[BSP_MOTOR_COUNT];
+static float    s_speed_rpm[BSP_MOTOR_COUNT];
+static float    s_duty[BSP_MOTOR_COUNT];
+static uint8_t  s_drive_inv[BSP_MOTOR_COUNT];
+static uint8_t  s_enc_inv[BSP_MOTOR_COUNT];
 
-static uint32_t s_last_cycles;                  /* 上次 Update 的 DWT 周期数 */
-static uint8_t  s_initialized;                  /* 初始化标志 */
+static uint32_t s_last_cycles;
+static uint8_t  s_initialized;
 
-/* Private function prototypes -----------------------------------------------*/
 static bool     bsp_motor_is_valid(BSP_MotorId_t id);
 static void     bsp_motor_timebase_init(void);
 static void     bsp_motor_apply_output(BSP_MotorId_t id);
-
-/* Private functions ---------------------------------------------------------*/
 
 static bool bsp_motor_is_valid(BSP_MotorId_t id)
 {
@@ -111,7 +102,6 @@ void BSP_Motor_Init(void)
         return;
     }
 
-    /* 四路编码器统一配置为正交编码器模式，TI1/TI2 双边沿计数（4 倍频） */
     enc.EncoderMode  = TIM_ENCODERMODE_TI12;
     enc.IC1Polarity  = TIM_ICPOLARITY_RISING;
     enc.IC2Polarity  = TIM_ICPOLARITY_RISING;
@@ -119,7 +109,6 @@ void BSP_Motor_Init(void)
     enc.IC2Selection = TIM_ICSELECTION_DIRECTTI;
     enc.IC1Prescaler = TIM_ICPSC_DIV1;
     enc.IC2Prescaler = TIM_ICPSC_DIV1;
-    /* 8 次采样滤波，抑制 MG310 电刷换向噪声；不影响 1000 rpm 以内的计数 */
     enc.IC1Filter    = 6U;
     enc.IC2Filter    = 6U;
 

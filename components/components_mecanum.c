@@ -7,11 +7,6 @@
 static Mecanum_Geometry_t s_geometry;
 static bool               s_ready = false;
 
-/**
-  * @brief  检查几何参数是否合法。
-  * @param  geometry 待检查的参数
-  * @retval true 合法；false 非法
-  */
 static bool Mecanum_IsGeometryValid(const Mecanum_Geometry_t *geometry)
 {
     if (geometry == NULL)
@@ -38,9 +33,6 @@ static bool Mecanum_IsGeometryValid(const Mecanum_Geometry_t *geometry)
     return true;
 }
 
-/**
-  * @brief  写入几何参数。参数非法时保持原有配置，不影响正在运行的控制。
-  */
 static bool Mecanum_SetGeometry(float wheel_radius_m, float half_wheelbase_m, float half_track_m)
 {
     Mecanum_Geometry_t geometry;
@@ -67,9 +59,6 @@ bool Mecanum_Init(float wheel_radius_m, float half_wheelbase_m, float half_track
     return Mecanum_SetGeometry(wheel_radius_m, half_wheelbase_m, half_track_m);
 }
 
-/**
-  * @brief  逆解：车体速度 -> 四轮目标转速，不做限幅。
-  */
 static bool Mecanum_Inverse(float vx, float vy, float omega,
                             float wheel_rpm[MECANUM_WHEEL_COUNT])
 {

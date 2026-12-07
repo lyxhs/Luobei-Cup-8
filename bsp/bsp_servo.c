@@ -97,7 +97,6 @@ static void rx_drain(void)
     }
 }
 
-/* ---------------- 指令拼装 ---------------- */
 static void put_u3(char *p, uint16_t v)
 {
     if (v > 999u) v = 999u;
@@ -155,8 +154,6 @@ static void build_read(char *c, uint8_t id, const char *what)
     c[9] = '\0';
 }
 
-/* ---------------- 回复解析 ---------------- */
-/* 取 buf[skip..n) 里第一条 "#...!" */
 static uint8_t extract_frame(const char *buf, uint8_t n, uint8_t skip,
                              char *out, uint8_t cap)
 {
@@ -192,10 +189,10 @@ static void parse_frame(const char *fr)
 
     Servo_State.online_mask |= mask;
 
-    if (strncmp(b, "MOD", 3) == 0) {             /* #001MOD5! */
+    if (strncmp(b, "MOD", 3) == 0) {
         Servo_State.mode[k] = (uint8_t)(b[3] - '0');
         Servo_State.mode_valid |= mask;
-    } else if (b[0] == 'P') {                    /* #001P1500! */
+    } else if (b[0] == 'P') {
         uint16_t v = 0;
         const char *s = b + 1;
         while (*s >= '0' && *s <= '9') {
@@ -204,7 +201,7 @@ static void parse_frame(const char *fr)
         }
         Servo_State.pos[k] = v;
         Servo_State.pos_valid |= mask;
-    } else if (b[0] == 'T') {                    /* #001T35V79! */
+    } else if (b[0] == 'T') {
         uint16_t t = 0;
         const char *s = b + 1;
         while (*s >= '0' && *s <= '9') {
@@ -224,7 +221,6 @@ static void parse_frame(const char *fr)
     Servo_State.frames++;                        /* VERSION 回复不解析，收到即在线 */
 }
 
-/* ---------------- 队列 ---------------- */
 static int enqueue(const char *cmd, uint8_t expect, uint8_t is_pmod)
 {
     if (s_qn >= SERVO_QUEUE_LEN) {
@@ -269,7 +265,6 @@ static int send_now(const ServoJob_t *j)
     return 0;
 }
 
-/* ---------------- 对外接口 ---------------- */
 ServoState_t Servo_Get(void)
 {
     return Servo_State;
@@ -315,7 +310,6 @@ void Servo_Task(void)
     (void)send_now(&job);
 }
 
-/* 模式不符就先插一条 PMOD；模式未知也发，舵机会先回中 */
 static int ensure_mode(uint8_t id, uint8_t want)
 {
     uint8_t k = (uint8_t)(id - 1u);
@@ -329,7 +323,7 @@ static int ensure_mode(uint8_t id, uint8_t want)
     build_mode(cmd, id, want);
     int rc = enqueue(cmd, 0u, 1u);
     if (rc == 0) {
-        Servo_State.mode[k] = want;                      /* 读模式时纠正 */
+        Servo_State.mode[k] = want;
         Servo_State.mode_valid |= mask;
     }
     return rc;
