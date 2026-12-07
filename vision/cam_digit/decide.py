@@ -1,5 +1,7 @@
 # decide.py - 把一次识别结果变成"该不该发、发什么"
 # 不依赖 maix，电脑上能直接跑单测。
+# 现场调试嫌太严就加 RELAX=1 启动：门槛整体放松，先看能不能出数，再谈稳不稳。
+import os
 
 VOTE_N = 5
 VOTE_KEEP = 3
@@ -8,6 +10,13 @@ REJECT_PROB = 0.55
 DISAGREE_SCALE = 0.5
 MIN_VOTES_AGREE = 2
 DIGIT_MIN_DWELL = 0.5
+
+if os.environ.get("RELAX", "0") == "1":
+    VOTE_KEEP = 2
+    DIGIT_MIN_PROB = 0.50
+    REJECT_PROB = 0.40
+    MIN_VOTES_AGREE = 1
+    DIGIT_MIN_DWELL = 0.2
 
 LIGHT_MIN_AREA = 800
 LIGHT_STABLE_N = 5

@@ -10,6 +10,7 @@ import time as pytime
 from urllib.parse import parse_qs, urlparse
 
 import decide
+import detbox
 import serial6
 import signlock
 from maix import camera, image, nn
@@ -123,9 +124,17 @@ GATE_MIN_DOTS = 4
 GATE_MIN_SIM = 2
 GATE_BIG_RATIO = 0.02
 GATE_BIG_SIDE = 0.35
+# 大小闸门：牌在画面里太小就别猜。远距离下 1 和 2 只差几个像素的灰边，模型必然乱跳，
+# 宁可发 00 让车知道"没看清"。60 像素≈画面宽度十分之一，可按现场改 SIGN_MIN_W。
+SIGN_MIN_W = int(os.environ.get("SIGN_MIN_W", "60"))
 gate_stat = {"gated": 0, "scene": None}
-lock_stat = {"dots": 0, "box": None}
+lock_stat = {"dots": 0, "box": None, "w": 0, "how": "", "score": 0.0}
 last_lock = None
+
+def size_gate():
+    # 锁到了牌但太小 → 不猜；压根没锁到（w=0）交给空场景闸门判，不在这里拦。
+    w = lock_stat.get("w") or 0
+    return (w < SIGN_MIN_W) if w > 0 else False, w
 
 def scene_gate(img):
     W, H = img.width(), img.height()
@@ -247,9 +256,12 @@ def two_view_top(img, allow_roi=True):
     box = None
     if allow_roi:
         try:
-            box, info = signlock.detect(img)
+            box, info = detbox.detect(img)
             lock_stat["dots"] = info.get("dots", 0)
+            lock_stat["how"] = info.get("how", "")
+            lock_stat["score"] = info.get("score", 0.0)
             lock_stat["box"] = box
+            lock_stat["w"] = box[2] if box else 0
         except Exception:
             box = None
     if box is None:
@@ -440,6 +452,14 @@ def analyze(use_roi=True):
         small = last
     light, lights = lights_of(small, last.width(), last.height())
     g_ok, scene = scene_gate(last)
+    too_small, sign_w = size_gate()
+    if too_small:
+        g_ok = False
+    # 检测模型说有牌且分数够，就别让点阵闸门再拦一次：它比"数亮点"更懂目标
+    if (not g_ok) and lock_stat.get("how") == "yolo" and (lock_stat.get("score") or 0.0) >= 0.4:
+        g_ok = True
+    scene = dict(scene or {})
+    scene["w"] = sign_w
     gate_stat["scene"] = scene
     auto_state["scene"] = scene
     if not g_ok:
@@ -452,6 +472,7 @@ def analyze(use_roi=True):
         "light": light,
         "agree": agree,
         "gated": not g_ok,
+        "small": too_small,
         "scene": scene,
         "ms": int((pytime.time() - t0) * 1000),
         "roi": box is not None,
@@ -513,7 +534,8 @@ PAGE = """<!DOCTYPE html>
  </div>
  <div class="right">
   <div class="card">
-   <div class="muted">数字</div><div class="big" id="digit">-</div>
+   <div class="muted">数字（最终结果，和串口一致）</div><div class="big" id="digit">-</div>
+   <div class="muted" id="lastcap">本次拍照：-</div>
    <div id="top3"></div><div class="muted" id="cost"></div>
   </div>
   <div class="card">
@@ -531,19 +553,20 @@ let tick=0;
 setInterval(async()=>{ if(document.hidden || ++tick%8) return;
   try{ const s=await(await fetch("/serial",{cache:"no-store"})).json();
     const sc=s.scene||{};
-    const flags=(s.gated?" · 空场景拦截":"")+(sc.dots!==undefined?" · 亮点 "+sc.dots:"")+(s.agree===false?" · 两路不一致":"")+(s.prob!==null&&s.prob!==undefined?" · "+s.prob.toFixed(2):"");
-    $("stat").textContent=`已发 ${s.sent} 帧 · 拒识 ${s.rejected} · 空场景 ${s.gated} · 难例 ${s.hard}${flags}`;
+    const flags=(s.gated?" · "+(s.small?"牌太小，未发送":"空场景拦截"):"")+(sc.dots!==undefined?" · 亮点 "+sc.dots:"")+(sc.w?" · 牌宽 "+sc.w+"px":"")+(s.agree===false?" · 两路不一致":"")+(s.prob!==null&&s.prob!==undefined?" · "+s.prob.toFixed(2):"");
+    // 大字只显示"已发出的最终值"（投票后的），跟串口帧同源；拍照结果放小字
+    $("digit").textContent = s.digit || "-";
+    $("digit").style.color = s.digit ? "#4ade80" : "#94a3b8";    $("stat").textContent=`已发 ${s.sent} 帧 · 拒识 ${s.rejected} · 空场景 ${s.gated} · 难例 ${s.hard}${flags}`;
   }catch(e){}
 },400);
 function render(r){
   const p = r.top.length ? r.top[0].prob : 0;
-  $("digit").textContent = r.top.length ? r.top[0].label + (p<0.65?"?":"") : "-";
-  $("digit").style.color = p<0.65 ? "#f4a261" : "#4ade80";
+  $("lastcap").textContent = r.top.length ? "本次拍照：" + r.top[0].label + "（" + p.toFixed(2) + "）" : "本次拍照：-";
   $("top3").innerHTML = r.top.map(t=>`<div class="row"><span>${t.label}</span><span>${(t.prob*100).toFixed(1)}%</span></div><div class="bar"><i style="width:${Math.min(100,t.prob*100)}%"></i></div>`).join("");
   const names=[["RED","红"],["YELLOW","黄"],["GREEN","绿"]];
   $("lights").innerHTML = names.map(([k,c])=>{const a=r.lights[k].area;return `<div class="row"><span class="${a?"":"muted"}" style="${a?"color:#f4a261;font-weight:600":""}">${c} ${k}</span><span>${a}</span></div>`;}).join("");
   $("lightBest").textContent = r.light ? "当前判定："+r.light : "当前：无";
-  $("cost").textContent = "耗时 "+r.ms+" ms · "+r.frames+" 帧"+(r.roi?" · ROI":"")+(r.gated?" · 空场景，未发送":"");
+  $("cost").textContent = "耗时 "+r.ms+" ms · "+r.frames+" 帧"+(r.roi?" · ROI":"")+(r.gated?(r.small?" · 牌太小，未发送":" · 空场景，未发送"):"");
   $("counts").textContent = "1:"+r.counts["1"]+"  2:"+r.counts["2"]+"  3:"+r.counts["3"];
 }
 async function snap(){
@@ -648,12 +671,22 @@ def handle(conn):
                              "light": DEC.light, "digit": DEC.digit,
                              "rejected": DEC.rejected,
                              "gated": gate_stat["gated"],
+                             "small": size_gate()[0],
+                             "min_w": SIGN_MIN_W,
                              "scene": gate_stat["scene"],
                              "agree": auto_state.get("agree"),
                              "prob": auto_state.get("prob"),
                              "hard": hard_stat["saved"],
                              "lock": {"dots": lock_stat.get("dots", 0), "box": lock_stat.get("box")},
                              "temp": read_temp()})
+        elif path == "/decide":
+            # 调参用：看投票窗口里现在攒了什么，为什么不切换
+            json_resp(conn, {"hist": [[h[0], round(h[1], 2), h[2]] for h in DEC.hist],
+                             "digit": DEC.digit, "pending": DEC.pending[0] if DEC.pending else None,
+                             "rejected": DEC.rejected,
+                             "vote_keep": decide.VOTE_KEEP, "min_prob": decide.DIGIT_MIN_PROB,
+                             "reject_prob": decide.REJECT_PROB,
+                             "min_agree": decide.MIN_VOTES_AGREE, "dwell": decide.DIGIT_MIN_DWELL})
         elif path == "/last.jpg":
             with img_lock:
                 data = last_shot
@@ -732,6 +765,11 @@ def auto_loop():
             if n % AUTO_DIGIT_EVERY == 0:
                 top, digit, prob, agree = digit_once(img)
                 ok, scene = scene_gate(img)
+                too_small, sign_w = size_gate()
+                if too_small:
+                    ok = False
+                scene = dict(scene or {})
+                scene["w"] = sign_w
                 gate_stat["scene"] = scene
                 auto_state["scene"] = scene
                 if ok:
