@@ -654,6 +654,14 @@ def handle(conn):
                              "hard": hard_stat["saved"],
                              "lock": {"dots": lock_stat.get("dots", 0), "box": lock_stat.get("box")},
                              "temp": read_temp()})
+        elif path == "/decide":
+            # 调参用：看投票窗口里现在攒了什么，为什么不切换
+            json_resp(conn, {"hist": [[h[0], round(h[1], 2), h[2]] for h in DEC.hist],
+                             "digit": DEC.digit, "pending": DEC.pending[0] if DEC.pending else None,
+                             "rejected": DEC.rejected,
+                             "vote_keep": decide.VOTE_KEEP, "min_prob": decide.DIGIT_MIN_PROB,
+                             "reject_prob": decide.REJECT_PROB,
+                             "min_agree": decide.MIN_VOTES_AGREE, "dwell": decide.DIGIT_MIN_DWELL})
         elif path == "/last.jpg":
             with img_lock:
                 data = last_shot
