@@ -57,7 +57,7 @@ int BSP_Gray_Choice(void) {
 }
 
 GrayCirclePattern_t BSP_Gray_CirclePattern(void) {
-    if ((Gray_Check[0] && Gray_Check[2])||(Gray_Check[3]&&Gray_Check[0])) {
+    if ((Gray_Check[0] && Gray_Check[2])||(Gray_Check[3]&&Gray_Check[0])||((Gray_Check[4]&&Gray_Check[0]))) {
         return Gray_Circle_Tangent;
     }
     return Gray_Circle_None;

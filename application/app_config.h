@@ -68,13 +68,13 @@
 #define CFG_CIRCLE_ENTER_SPLITS  2        /* 数到几次"两条线分开"判定进圈 */
 #define CFG_CIRCLE_EXIT_SPLITS   2        /* 数到几次"两条线分开"判定出圈 */
 #define CFG_CIRCLE_MIN_LOOP_MS   800      /* 两次分开之间最短间隔 ms，防止太快误判 */
-#define CFG_CIRCLE_MAX_LOOP_MS   10000    /* 进圈后超过这么久还没出圈，强制退出兜底 */
+#define CFG_CIRCLE_MAX_LOOP_MS   12000    /* 进圈后超过这么久还没出圈，强制退出兜底 */
 #define CFG_CIRCLE_ENTER_TIMEOUT_MS 4000  /* 第1次分开后多久没等到第2次，判假分开恢复直行 */
-#define CFG_CIRCLE_DEBUG_STOP_MS 300      /* 调试用：进圈后原地停多久确认入口，调成 0 正常跑 */
+#define CFG_CIRCLE_DEBUG_STOP_MS 0      /* 调试用：进圈后原地停多久确认入口，调成 0 正常跑 */
 
 /* ==================== 10. 路线选择（任务阶段机）==================== */
 /* 路线号 1=右转 2=直行 3=左转（进选路区后按它走） */
-#define CFG_ROUTE_CONFIRM_N  4    /* 路口标记要连续看到几拍才认（防压线抖动误判） */
+#define CFG_ROUTE_CONFIRM_N  3    /* 路口标记要连续看到几拍才认（防压线抖动误判） */
 #define CFG_FINISH_VX        0.4f /* 出圈再转完直角弯后巡航的速度 m/s，0=不提速 */
 
 /* ==================== 11. 遥控（LoRa，bsp_rc_link）==================== */
