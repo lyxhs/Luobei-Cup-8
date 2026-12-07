@@ -528,7 +528,8 @@ PAGE = """<!DOCTYPE html>
  </div>
  <div class="right">
   <div class="card">
-   <div class="muted">数字</div><div class="big" id="digit">-</div>
+   <div class="muted">数字（最终结果，和串口一致）</div><div class="big" id="digit">-</div>
+   <div class="muted" id="lastcap">本次拍照：-</div>
    <div id="top3"></div><div class="muted" id="cost"></div>
   </div>
   <div class="card">
@@ -547,13 +548,14 @@ setInterval(async()=>{ if(document.hidden || ++tick%8) return;
   try{ const s=await(await fetch("/serial",{cache:"no-store"})).json();
     const sc=s.scene||{};
     const flags=(s.gated?" · "+(s.small?"牌太小，未发送":"空场景拦截"):"")+(sc.dots!==undefined?" · 亮点 "+sc.dots:"")+(sc.w?" · 牌宽 "+sc.w+"px":"")+(s.agree===false?" · 两路不一致":"")+(s.prob!==null&&s.prob!==undefined?" · "+s.prob.toFixed(2):"");
-    $("stat").textContent=`已发 ${s.sent} 帧 · 拒识 ${s.rejected} · 空场景 ${s.gated} · 难例 ${s.hard}${flags}`;
+    // 大字只显示"已发出的最终值"（投票后的），跟串口帧同源；拍照结果放小字
+    $("digit").textContent = s.digit || "-";
+    $("digit").style.color = s.digit ? "#4ade80" : "#94a3b8";    $("stat").textContent=`已发 ${s.sent} 帧 · 拒识 ${s.rejected} · 空场景 ${s.gated} · 难例 ${s.hard}${flags}`;
   }catch(e){}
 },400);
 function render(r){
   const p = r.top.length ? r.top[0].prob : 0;
-  $("digit").textContent = r.top.length ? r.top[0].label + (p<0.65?"?":"") : "-";
-  $("digit").style.color = p<0.65 ? "#f4a261" : "#4ade80";
+  $("lastcap").textContent = r.top.length ? "本次拍照：" + r.top[0].label + "（" + p.toFixed(2) + "）" : "本次拍照：-";
   $("top3").innerHTML = r.top.map(t=>`<div class="row"><span>${t.label}</span><span>${(t.prob*100).toFixed(1)}%</span></div><div class="bar"><i style="width:${Math.min(100,t.prob*100)}%"></i></div>`).join("");
   const names=[["RED","红"],["YELLOW","黄"],["GREEN","绿"]];
   $("lights").innerHTML = names.map(([k,c])=>{const a=r.lights[k].area;return `<div class="row"><span class="${a?"":"muted"}" style="${a?"color:#f4a261;font-weight:600":""}">${c} ${k}</span><span>${a}</span></div>`;}).join("");
