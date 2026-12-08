@@ -102,27 +102,15 @@ static const TaskCircleCfg_t s_circle_cfg = {
     .min_loop_ms      = CFG_CIRCLE_MIN_LOOP_MS,
     .max_loop_ms      = CFG_CIRCLE_MAX_LOOP_MS,
     .debug_stop_ms    = CFG_CIRCLE_DEBUG_STOP_MS,
-    .junction_n       = CFG_CIRCLE_JUNCTION_N,
-    .enter_timeout_ms = 0,
-    .enter_splits     = 0,
-    .exit_splits      = 0,
-    .orbit_turn       = CFG_CIRCLE_ORBIT_TURN,
-    .orbit_dir        = CFG_CIRCLE_ORBIT_DIR,
-    .exit_dir         = CFG_CIRCLE_EXIT_DIR,
+    .enter_timeout_ms = CFG_CIRCLE_ENTER_TIMEOUT_MS,
+    .enter_splits     = CFG_CIRCLE_ENTER_SPLITS,
+    .exit_splits      = CFG_CIRCLE_EXIT_SPLITS,
 };
 
 static TaskMissionCfg_t s_mission_cfg = {
     .route           = CFG_ROUTE_DEFAULT,
     .confirm_n       = CFG_ROUTE_CONFIRM_N,
     .finish_vx       = CFG_FINISH_VX,
-    .channel_min_ms  = CFG_CHANNEL_MIN_MS,
-    .channel_enter_n = CFG_CHANNEL_ENTER_N,
-    .channel_turn    = CFG_CHANNEL_TURN_MODE,
-    .corner_guard_ms = CFG_CORNER_GUARD_MS,
-    .turn_delay_n    = CFG_TURN_DELAY_N,
-    .turn_creep_vx   = CFG_TURN_CREEP_VX,
-    .turn_on_n       = CFG_TURN_ON_N,
-    .lost_stop_ms    = CFG_LOST_STOP_MS,
 };
 
 void Motor_Get_Speed(int id) {

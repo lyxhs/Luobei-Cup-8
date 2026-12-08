@@ -67,41 +67,35 @@
 #define CFG_ENC_INVERT_MASK      0x0C
 
 /* ==================== 8. 行为状态机参数 ==================== */
+/* 以下为 V2.2 基线：转弯靠定时结束，不靠探头判上线 */
 #define CFG_LINE_VX              0.17f    /* 循迹时小车往前跑的速度 m/s */
-#define CFG_TURN_WZ              1.45f    /* 转弯时原地自转的快慢 rad/s（左转正/右转负） */
-#define CFG_TURN_TIME_S          1.10f    /* 名义转角时间（1.45×1.10≈91°），弧形转弯时作"最短转多久" */
-#define CFG_TURN_TIMEOUT_S       2.20f    /* 转这么久还没重新压上线就停车保护 */
-#define CFG_TURN_CREEP_VX        0.08f    /* 转弯时叠加的前进速度 m/s：边走边转才扫得到新线；0=纯原地转（旧行为） */
-#define CFG_TURN_ON_N            3        /* 中间探头连续压黑 3 拍（30ms）才算转到新线上 */
+#define CFG_TURN_WZ              1.45f    /* 原地转弯角速度 rad/s（左转正/右转负） */
+#define CFG_TURN_TIME_S          1.10f    /* 正常转弯时长：约90°，到时自动回循迹 */
+#define CFG_TURN_TIMEOUT_S       1.60f    /* 转弯超时：超过则停车保护 */
 
 //循迹PID参数（灰度偏离黑线时往回修的力度）
 #define CFG_Tracking_PID_KP      0.135f
 #define CFG_Tracking_PID_KI      0.008f
 
-/* ==================== 9. 圆（闭合环）识别 ==================== */
-/* 场地上是一个闭合圆，底部与直通道汇合。判据不再用"切点"，改用：
- *   进圈 = 通道上连续看到 5 路全黑（汇合点）
- *   出圈 = 绕行中再次看到 5 路全黑（绕满一圈），或超过 max_loop 兜底 */
-#define CFG_CIRCLE_JUNCTION_N    4       /* 汇合点全黑确认拍数（10ms/拍） */
-#define CFG_CIRCLE_MIN_LOOP_MS   2500    /* 绕圈至少这么久才认"回到汇合点"，防刚进圈就误判 */
-#define CFG_CIRCLE_MAX_LOOP_MS   12000   /* 兜底：绕这么久还没出圈就强制出圈 */
-#define CFG_CIRCLE_ORBIT_TURN    0       /* 1 = 进圈先原地转 90° 再跟线；0 = 直接跟线（圆底径向接入用 0） */
-#define CFG_CIRCLE_ORBIT_DIR     0       /* 进圈转向：1 = 左转进入，0 = 右转进入（蓝方自动镜像） */
-#define CFG_CIRCLE_EXIT_DIR      1       /* 出圈转向：1 = 左转，0 = 右转（蓝方自动镜像） */
-#define CFG_CIRCLE_DEBUG_STOP_MS 0       /* 调试用：进圈后原地停多久确认入口，调成 0 正常跑 */
+/* ==================== 9. 圆（相切环）识别 ====================
+ * 直线和圆之间隔了一段过渡弧，所以进圈要经过两次"分开"：
+ *     直线 --(第1次分开)--> 过渡弧 --(第2次分开)--> 圆
+ * 判据是数"分开"图案（右侧 + 中间同时压黑）出现的次数，
+ * 中间和圆上只有一条线，不会出现这个图案。
+ */
+#define CFG_CIRCLE_ENTER_SPLITS   2      /* 进圈要连续检测到几次"分开" */
+#define CFG_CIRCLE_EXIT_SPLITS    2      /* 出圈要连续检测到几次"分开" */
+#define CFG_CIRCLE_MIN_LOOP_MS    800    /* 出口两次"分开"之间至少隔多久 ms */
+#define CFG_CIRCLE_MAX_LOOP_MS    10000  /* 一直没出圈时的兜底，避免卡在绕圈 */
+#define CFG_CIRCLE_ENTER_TIMEOUT_MS 4000 /* 第1次分开后多久没等到第2次，判假分开并恢复 */
+#define CFG_CIRCLE_DEBUG_STOP_MS  0      /* 调试：进圈后原地停车多少 ms，0 = 正常跑 */
 
 /* ==================== 10. 路线选择（任务阶段机）==================== */
 /* 路线号 1=左边通道 2=中间直行 3=右边通道（红方；蓝方整体镜像） */
-#define CFG_ROUTE_CONFIRM_N  3    /* 路口标记要连续看到几拍才认（防压线抖动误判） */
-#define CFG_ROUTE_DEFAULT    2    /* 号码牌没识别出来时的回退路线（1左 2直 3右）；选 2 是因为直行最安全 */
+#define CFG_ROUTE_CONFIRM_N  3    /* 标记确认拍数（10ms/拍），防压线抖动误判 */
+#define CFG_ROUTE_DEFAULT    2    /* 号码牌没识别出来时的回退路线（1左 2直 3右） */
 #define CFG_ROUTE_WAIT_MS    3000 /* 发车后最多等号码牌多久，超时按回退路线走 */
 #define CFG_FINISH_VX        0.4f /* 出圈再转完直角弯后巡航的速度 m/s，0=不提速 */
-#define CFG_CORNER_GUARD_MS  900  /* 分岔转完后多久才允许判端点直角，避开拐角图案残留 */
-#define CFG_TURN_DELAY_N     4    /* 转弯前保持直行的拍数（10ms/拍）：太大就会切角冲过路口 */
-#define CFG_LOST_STOP_MS     500  /* 连续这么久看不到黑线就停车保护；0 = 关掉，继续按 PID 直行 */
-#define CFG_CHANNEL_MIN_MS   2000 /* 进通道后至少走这么久才允许判汇合点 */
-#define CFG_CHANNEL_ENTER_N  10   /* 汇合点全黑确认拍数：横线穿过≈12拍，折角只有几拍，取 10 分开两者 */
-#define CFG_CHANNEL_TURN_MODE 0   /* 折线段：0 = 纯 PID 跟折线；1 = 按直角原地转（旧行为） */
 
 /* ==================== 11. 遥控（LoRa，bsp_rc_link）==================== */
 #define CFG_RC_STICK_MAX         1000     /* 摇杆满杆的原始读数 */
