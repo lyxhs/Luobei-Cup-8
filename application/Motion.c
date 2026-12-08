@@ -314,7 +314,7 @@ void Tracking_Motion(void) {
 
 
     Gray_Choice_Val = BSP_Gray_Choice();
-    Gray_OnLine_Val = BSP_Gray_OnLine();
+    Gray_OnLine_Val = (Gray_Check[2] && !Gray_Check[0] && !Gray_Check[4]) ? 1 : 0;
     Gray_Bits_Val = 0;
     for (int i = 0; i < 5; i++) {
         if (Gray_Check[i]) {

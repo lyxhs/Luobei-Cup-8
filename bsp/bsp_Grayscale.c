@@ -11,7 +11,7 @@ static int s_turn_count = 0;
 static float Weight[5];
 
 static const float s_weight_circle_ls[5] = { 1.2f, 1.0f, 0.0f, -0.33f, -1.0f };
-static const float s_weight_circle[5]    = { 3.5f, 1.2f, 0.0f, -1.2f,  -3.5f };
+static const float s_weight_circle[5]    = { 5.0f, 2.0f,  0.0f, -1.0f,   -1.0f };
 
 /* S1~S5 = PB2 / PB1 / PB0 / PC5 / PC4（H4.1~H4.5），下标 0 = 最右 = S1 */
 static GPIO_TypeDef * const s_port[5] =
@@ -42,20 +42,13 @@ static void BSP_Gray_ReadMask(void) {
 }
 
 int BSP_Gray_Choice(void) {
-    int turn_right;
-    int turn_left;
-
     BSP_Gray_ReadMask();
-
-    turn_right = ((Gray_Check[0]&&Gray_Check[1]&&Gray_Check[2]&&!Gray_Check[3]&&!Gray_Check[4]) ||
-                  (Gray_Check[0]&&Gray_Check[1]&&Gray_Check[2]&&Gray_Check[3]&&!Gray_Check[4]));
-    turn_left  = ((!Gray_Check[0]&&!Gray_Check[1]&&Gray_Check[2]&&Gray_Check[3]&&Gray_Check[4]) ||
-                  (!Gray_Check[0]&&Gray_Check[1]&&Gray_Check[2]&&Gray_Check[3]&&Gray_Check[4]));
-
-    if (turn_right) {
+    if ((Gray_Check[0]&&Gray_Check[1]&&Gray_Check[2]&&!Gray_Check[3]&&!Gray_Check[4]) ||
+        (Gray_Check[0]&&Gray_Check[1]&&Gray_Check[2]&&Gray_Check[3]&&!Gray_Check[4])) {
         return Gray_TurnRight;
     }
-    if (turn_left) {
+    if ((!Gray_Check[0]&&!Gray_Check[1]&&Gray_Check[2]&&Gray_Check[3]&&Gray_Check[4]) ||
+        (!Gray_Check[0]&&Gray_Check[1]&&Gray_Check[2]&&Gray_Check[3]&&Gray_Check[4])) {
         return Gray_TurnLeft;
     }
     if (Gray_Check[0]&&Gray_Check[1]&&Gray_Check[2]&&Gray_Check[3]&&Gray_Check[4]) {
@@ -65,7 +58,7 @@ int BSP_Gray_Choice(void) {
 }
 
 GrayCirclePattern_t BSP_Gray_CirclePattern(void) {
-    if ((Gray_Check[0] && Gray_Check[2])||(Gray_Check[3]&&Gray_Check[0])||((Gray_Check[4]&&Gray_Check[0]))) {
+    if ((Gray_Check[0] && Gray_Check[2])||(Gray_Check[3]&&Gray_Check[0])) {
         return Gray_Circle_Tangent;
     }
     return Gray_Circle_None;
@@ -74,21 +67,6 @@ GrayCirclePattern_t BSP_Gray_CirclePattern(void) {
 int BSP_Gray_MidThree(void) {
     if (Gray_Check[1] && Gray_Check[2] && Gray_Check[3]&&!Gray_Check[4]&&!Gray_Check[0]) {
         return 1;
-    }
-    return 0;
-}
-
-int BSP_Gray_OnLine(void) {
-    /* 中间黑、两端白 = 线正压在车身中心线上。
-     * 转弯过程中旧线会从侧面扫过，图案是 0/1 侧黑或 3/4 侧黑，不会满足这一条。 */
-    return (Gray_Check[2] && !Gray_Check[0] && !Gray_Check[4]) ? 1 : 0;
-}
-
-int BSP_Gray_AnyBlack(void) {
-    for (int i = 0; i < 5; i++) {
-        if (Gray_Check[i]) {
-            return 1;
-        }
     }
     return 0;
 }

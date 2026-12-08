@@ -88,7 +88,7 @@
 #define CFG_CIRCLE_MIN_LOOP_MS    800    /* 出口两次"分开"之间至少隔多久 ms */
 #define CFG_CIRCLE_MAX_LOOP_MS    10000  /* 一直没出圈时的兜底，避免卡在绕圈 */
 #define CFG_CIRCLE_ENTER_TIMEOUT_MS 4000 /* 第1次分开后多久没等到第2次，判假分开并恢复 */
-#define CFG_CIRCLE_DEBUG_STOP_MS  0      /* 调试：进圈后原地停车多少 ms，0 = 正常跑 */
+#define CFG_CIRCLE_DEBUG_STOP_MS  300    /* 调试：进圈后原地停车多少 ms，0 = 正常跑 */
 
 /* ==================== 10. 路线选择（任务阶段机）==================== */
 /* 路线号 1=左边通道 2=中间直行 3=右边通道（红方；蓝方整体镜像） */
