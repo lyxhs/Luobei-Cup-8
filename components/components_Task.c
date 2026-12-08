@@ -25,9 +25,8 @@ static TaskState_t s_state = TASK_LINE_FOLLOW;
 static float s_turn_timer = 0.0f;   /* 转弯已持续时间/秒 */
 static int s_turn_delay_time = 0;
 static uint8_t s_turn_confirm = 0U; /* 路口确认计数，防正常压线误触发 */
-static uint8_t s_turn_arm = 1U;     /* 已废弃：转弯不再要求先压中线，保留只为兼容旧状态复位 */
-static uint8_t s_arm_count = 0U;    /* 同上，废弃 */
-static uint16_t s_all_block_ms = 0U;/* 见过 ALL 之后的封锁剩余时间，期间禁止起转 */
+static uint8_t s_turn_arm = 1U;     /* 转弯后重新武装：看到正常线才允许下一次 */
+static uint8_t s_arm_count = 0U;
 static float   s_turn_min_s = 0.0f; /* 转弯最短时间：这段时间旧线还会扫过中间探头 */
 static uint8_t s_turn_on_cnt = 0U;  /* 转弯中"中间探头重新压线"的连续拍数 */
 static uint16_t s_lost_ms = 0U;     /* 连续丢线毫秒数 */
@@ -36,8 +35,6 @@ static void Task_ExitTurn(void);
 
 static TaskMissionCfg_t s_mission_cfg;
 static uint8_t  s_mission_enabled = 0U;
-static float    s_track_gain = 2.2f;      /* 灰度偏移 -> 角速度，Task_MissionConfig 覆盖 */
-static uint8_t  s_turn_confirm_n = 8U;    /* 判"线拐到一侧"的确认拍数，同上 */
 static TaskPhase_t s_phase = TASK_PHASE_ROUTE_SELECT;
 static uint16_t s_phase_cnt = 0U;   /* 阶段内标记确认计数 */
 static uint8_t  s_route_ready = 0U;
@@ -82,7 +79,6 @@ void Task_Init(float line_vx, float turn_wz, float turn_time_s, float turn_timeo
     s_arm_count = 0U;
     s_turn_on_cnt = 0U;
     s_lost_ms = 0U;
-    s_all_block_ms = 0U;
 
     Task_CircleReset();
     s_phase = TASK_PHASE_ROUTE_SELECT;
@@ -150,8 +146,6 @@ int Task_MissionConfig(const TaskMissionCfg_t *cfg) {
     if (cfg == NULL || cfg->route < 1U || cfg->route > 3U || cfg->confirm_n == 0U) {
         s_mission_enabled = 0U;
         memset(&s_mission_cfg, 0, sizeof(s_mission_cfg));
-        s_track_gain = 2.2f;
-        s_turn_confirm_n = 8U;
         s_phase = TASK_PHASE_ROUTE_SELECT;
         s_phase_cnt = 0U;
         s_phase_ms = 0U;
@@ -165,8 +159,6 @@ int Task_MissionConfig(const TaskMissionCfg_t *cfg) {
 
     s_mission_cfg = *cfg;
     s_mission_enabled = 1U;
-    s_track_gain = (cfg->track_gain > 0.0f) ? cfg->track_gain : 2.2f;
-    s_turn_confirm_n = (cfg->turn_confirm_n > 0U) ? cfg->turn_confirm_n : 8U;
     s_phase = TASK_PHASE_ROUTE_SELECT;
     s_phase_cnt = 0U;
     s_phase_ms = 0U;
@@ -194,11 +186,8 @@ static int Task_CirclePhaseActive(void) {
 }
 
 /* 通用直角转弯判据在哪些阶段开放。
- * 选路/端点/出圈这几个转向由阶段机自己发起（带目标阶段），通用判据只在下面这些阶段生效：
- *   FINISH  ：出圈后，直角弯交给通用判据
- *   CHANNEL ：折线/直通道
- *   ROUTE_* ：只对 2 号路开放——2 号路是直行穿分岔，路口前后都靠自己找直角；
- *             1/3 号路在检测到分岔之前必须闭嘴，否则会把路口图案当成直角抢转。 */
+ * 新阶段机里，选路/端点/出圈这几个转向由阶段机自己发起（带目标阶段），
+ * 这里只在 FINISH（隧道后）和 CHANNEL 生效。 */
 static int Task_TurnLogicEnabled(void) {
     if (!s_mission_enabled) {
         return !Task_Circle_SuppressTurn();
@@ -212,10 +201,7 @@ static int Task_TurnLogicEnabled(void) {
         }
         return (s_mission_cfg.channel_turn != 0U) ? 1 : 0;
     }
-    if (s_phase == TASK_PHASE_ROUTE_SELECT || s_phase == TASK_PHASE_ROUTE_RUN) {
-        return (s_mission_cfg.route == 2U) ? 1 : 0;
-    }
-    return 0;              /* CIRCLE 等阶段始终关闭，避免抢转 */
+    return 0;
 }
 
 static void Task_StartTurnEx(int left, float wz, float time_s) {
@@ -269,17 +255,6 @@ static int Task_RouteTurnLeft(void) {
 /* 全黑连续确认：够 need 拍返回 1 */
 static int Task_JunctionSeen(TaskGrayState_t gray, uint16_t need) {
     if (gray == TaskGray_All) {
-        if (s_phase_cnt < 65535U) { s_phase_cnt++; }
-    } else {
-        s_phase_cnt = 0U;
-    }
-    return (s_phase_cnt >= need) ? 1 : 0;
-}
-
-/* 中间三路黑 + 两端白，连续确认：够 need 拍返回 1。
- * 2 号路判汇合点用（不是五路全黑，也不是"中间三路不管两端"）。 */
-static int Task_MidThreeSeen(uint16_t need) {
-    if (BSP_Gray_MidThree()) {
         if (s_phase_cnt < 65535U) { s_phase_cnt++; }
     } else {
         s_phase_cnt = 0U;
@@ -368,8 +343,7 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
             s_phase_cnt = 0U;
             break;
         }
-        /* 汇合点：中间三路黑 + 两端白，连续确认够拍就进圈 */
-        if (Task_MidThreeSeen(s_mission_cfg.channel_enter_n)) {
+        if (Task_JunctionSeen(gray, s_mission_cfg.channel_enter_n)) {
             s_phase_cnt = 0U;
             Task_CircleEnter();
         }
@@ -451,25 +425,12 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
         }
 
         out.vx = s_line_vx;
-        out.wz = Tracking_PID_Calc(0, gray_weight, dt) * s_track_gain;
+        out.wz = Tracking_PID_Calc(0, gray_weight, dt)*6.3f;
 
         if (s_mission_cfg.lost_stop_ms != 0U && s_lost_ms >= s_mission_cfg.lost_stop_ms) {
             out.vx = 0.0f;
             out.wz = 0.0f;
             break;
-        }
-
-        /* 横线（ALL）刚扫过的一段时间内禁止起转。
-         * 穿过横线时"进入"和"离开"都会出现短暂的四路黑，正好命中拐线图案；
-         * 直角弯（L 形）不会出现 ALL，所以不受这条影响。
-         * 注意：1/3 号路在分岔处"看到 ALL 就转弯"是阶段机 Task_TurnTo() 发起的，
-         * 不走下面这段通用判据，所以这条封锁不会妨碍它们拐上横线。 */
-        if (gray == TaskGray_All) {
-            s_all_block_ms = s_mission_cfg.all_block_ms;
-        } else if (s_all_block_ms > 0U) {
-            uint16_t step = (uint16_t)(dt * 1000.0f);
-            s_all_block_ms = (s_all_block_ms > step)
-                           ? (uint16_t)(s_all_block_ms - step) : 0U;
         }
 
         if (!Task_TurnLogicEnabled()) {
@@ -479,20 +440,31 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
             break;
         }
 
-        /* 转弯判据不再要求"先压中线"再武装。
-         * 实际动作是：先直行 turn_delay_n 拍越过路口，再原地转 90°，
-         * 所以只需要"线连续拐到一侧"这一个条件，不再看 BSP_Gray_OnLine()
-         * （线宽/车身歪一点就会让 OnLine 凑不满，导致一次都不转）。 */
-        if (s_all_block_ms == 0U &&
-            (gray == TaskGray_TurnLeft || gray == TaskGray_TurnRight)) {
-            if (s_turn_confirm < s_turn_confirm_n) {
+        /* 只有真正压在线上才武装转弯判断；原先用 gray==Straight，
+         * 而全白丢线也返回 Straight，会在丢线时错误武装。 */
+        if (s_turn_arm == 0U) {
+            if (BSP_Gray_OnLine()) {
+                if (s_arm_count < 10U) {
+                    s_arm_count++;
+                }
+                if (s_arm_count >= 10U) {
+                    s_turn_arm = 1U;
+                    s_arm_count = 0U;
+                }
+            } else {
+                s_arm_count = 0U;
+            }
+        }
+
+        if (s_turn_arm != 0U && (gray == TaskGray_TurnLeft || gray == TaskGray_TurnRight)) {
+            if (s_turn_confirm < 10U) {
                 s_turn_confirm++;
             }
         } else {
             s_turn_confirm = 0U;
         }
 
-        if (s_turn_confirm >= s_turn_confirm_n) {
+        if (s_turn_arm != 0U && s_turn_confirm >= 4U) {
             Task_StartTurn(gray == TaskGray_TurnLeft);
         }
         break;
@@ -504,21 +476,9 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
         s_turn_timer += dt;
 
         if (s_turn_timer > s_turn_timeout) {
-            /* 超时不再永久锁死：回到循迹继续走，交给丢线保护兜底。
-             * 原来进 TASK_STOP 之后没有任何退出路径，一次转弯失败整场就结束了。 */
-            s_state        = TASK_LINE_FOLLOW;
-            s_turn_confirm = 0U;
-            s_turn_arm     = 0U;
-            s_arm_count    = 0U;
-            s_turn_on_cnt  = 0U;
-            s_lost_ms      = 0U;
-            Tracking_PID_Reset();
-            if (s_turn_has_next != 0U) {   /* 阶段机发起的转向：照样推进到下一阶段 */
-                s_turn_has_next = 0U;
-                Task_SetPhase(s_turn_next_phase);
-            }
-            out.vx = s_line_vx;
+            out.vx = 0.0f;
             out.wz = 0.0f;
+            s_state = TASK_STOP;      /* 转久了还没重新上线：停车保护，别再乱走 */
             break;
         }
 

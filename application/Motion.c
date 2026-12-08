@@ -18,7 +18,6 @@
 #include "components_Task.h"      /* 循迹/转弯状态机（components 层，参数经 Task_Init 注入） */
 #include "components_ramp.h"      /* 目标速度限加速度（切回循迹链路时用） */
 #include "components_filter.h"    /* 转速反馈低通（Kd 非 0 的前提） */
-#include "components_blackbox.h"  /* 离线黑匣子：跑完停稳再打印 */
 
 volatile float Motor_Speed[MECANUM_WHEEL_COUNT];
 float wheel_rpm[MECANUM_WHEEL_COUNT];
@@ -124,9 +123,6 @@ static TaskMissionCfg_t s_mission_cfg = {
     .turn_creep_vx   = CFG_TURN_CREEP_VX,
     .turn_on_n       = CFG_TURN_ON_N,
     .lost_stop_ms    = CFG_LOST_STOP_MS,
-    .all_block_ms    = CFG_TURN_ALL_BLOCK_MS,
-    .track_gain      = CFG_TRACK_WZ_GAIN,
-    .turn_confirm_n  = CFG_TURN_CONFIRM_N,
 };
 
 void Motor_Get_Speed(int id) {
@@ -376,15 +372,6 @@ void Tracking_Motion(void) {
             }
         }
         uint8_t route_wait = 0;
-#if CFG_FORCE_ROUTE != 0
-        /* 强制路线：跳过号码牌，直接按这条路线跑，用来把循迹和视觉分开验证 */
-        if (Route_Src_Val == 0) {
-            choose_way = CFG_FORCE_ROUTE;
-            s_mission_cfg.route = (uint8_t)CFG_FORCE_ROUTE;
-            (void)Task_SetRoute((uint8_t)CFG_FORCE_ROUTE);
-            Route_Src_Val = 2;
-        }
-#endif
         if (CFG_VISION_ROUTE_ENABLE != 0 && Route_Src_Val == 0) {
             uint8_t digit = Vision_TakeDigit();
             if (digit >= 1U && digit <= 3U && Task_SetRoute(digit) == 0) {
@@ -448,50 +435,6 @@ void Tracking_Motion(void) {
 
         Output[mid] = out;      /* 和 Motor_Speed[] 一样按电机号排，方便对照 */
         BSP_Motor_SetDuty(mid, out);
-    }
-
-    /* ---- 离线黑匣子 ----
-     * 车跑起来接不了 ST-Link，所以每拍把灰度原始位、偏移、实际下发速度和
-     * 阶段/状态存进 RAM。只在"自动模式且已发车"的段里记，不覆盖（保留起步那段）。 */
-    {
-        static uint8_t  s_bb_run = 0;
-        static uint16_t s_bb_still = 0;
-        static uint8_t  s_bb_dumped = 0;
-
-        if (rc_mode == RC_MODE_AUTO) {
-            if (s_bb_run == 0u && Task_GetHold() == 0u && target.vx != 0.0f) {
-                s_bb_run = 1u;
-                BB_Reset();          /* 真正发车才重开一段，停车/等待期间不清数据 */
-            }
-            if (s_bb_run != 0u) {
-                BB_Push((uint8_t)Gray_Bits_Val, Gray_Weight_Val, cmd.vx, cmd.wz,
-                        (uint8_t)Task_Phase_Val, (uint8_t)Task_State_Val);
-            }
-        } else {
-            s_bb_run = 0u;
-        }
-
-        /* 指令为零连续一段时间：车已经停稳，把历史从视觉口打出来。
-         * 打印是阻塞的，先把占空比清零，别让车在打印期间带着旧 PWM 动。 */
-        if (target.vx == 0.0f && target.wz == 0.0f) {
-            if (s_bb_still < 60000u) {
-                s_bb_still++;
-            }
-        } else {
-            s_bb_still = 0u;
-            s_bb_dumped = 0u;
-        }
-        if (s_bb_dumped == 0u &&
-            s_bb_run != 0u &&
-            s_bb_still >= (uint16_t)(CFG_BB_STILL_MS / CFG_CTRL_MS) &&
-            g_bb_cnt >= CFG_BB_MIN_FRAMES) {
-            s_bb_dumped = 1u;
-            for (int i = 0; i < MECANUM_WHEEL_COUNT; i++) {
-                BSP_Motor_SetDuty((BSP_MotorId_t)s_wheel_to_motor[i], 0.0f);
-            }
-            (void)BB_Dump();
-            s_bb_run = 0u;           /* 这一段已打印完，下次发车重新记录 */
-        }
     }
 
     /* 换边点动反馈：待机时目标速度为零，这里直接覆盖占空比，不干扰循迹。

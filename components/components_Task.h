@@ -55,16 +55,13 @@ typedef struct {
     uint8_t confirm_n;  /* 标记确认拍数（防抖），10ms/拍 */
     float   finish_vx;  /* 出圈后再转完一个直角弯的巡航速度 m/s（0 = 不提速） */
     uint16_t channel_min_ms;  /* 进通道后至少走这么久才允许判汇合点，防止把分岔线当汇合点 */
-    uint8_t  channel_enter_n; /* 汇合点（中间三路黑 + 两端白）确认拍数 */
+    uint8_t  channel_enter_n; /* 汇合点（5 路全黑）确认拍数 */
     uint8_t  channel_turn;    /* 1 = 折线段按直角原地转；0 = 纯 PID 跟折线 */
     uint16_t corner_guard_ms; /* 分岔转完后多久才允许判端点直角，避开拐角图案残留 */
     uint16_t turn_delay_n;    /* 转弯前保持直行的控制拍数（10ms/拍），让车身越过路口再原地转 */
     float    turn_creep_vx;   /* 转弯时叠加的前进速度 m/s：边走边转，探头才扫得到新线；0 = 原地转 */
     uint8_t  turn_on_n;       /* 转完后"中间探头重新压线"要连续几拍才算上线 */
     uint16_t lost_stop_ms;    /* 连续看不到黑线多久就停车保护（0 = 不启用） */
-    uint16_t all_block_ms;    /* 见过 5 路全黑之后多久内禁止起转（0 = 不封锁） */
-    float    track_gain;      /* 灰度偏移 -> 角速度 的换算系数（0 = 用默认 2.2） */
-    uint8_t  turn_confirm_n;  /* "线拐到一侧"要连续几拍才认作路口（0 = 用默认 8） */
 } TaskMissionCfg_t;
 
 typedef struct {

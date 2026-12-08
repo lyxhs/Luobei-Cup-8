@@ -24,11 +24,11 @@ static const uint16_t s_pin[5] =
 };
 
 void BSP_Gray_Init(void) {
-    Weight[0] = 4.5f;
-    Weight[1] = 2.0f;
+    Weight[0] = 3.5f;
+    Weight[1] = 1.2f;
     Weight[2] = 0;
-    Weight[3] = -2.0f;
-    Weight[4] = -4.5f;
+    Weight[3] = -1.2f;
+    Weight[4] = -3.5f;
 }
 
 static void BSP_Gray_ReadMask(void) {
@@ -47,15 +47,10 @@ int BSP_Gray_Choice(void) {
 
     BSP_Gray_ReadMask();
 
-    /* 拐线图案：一侧三路黑、另一侧最外白。
- * 保留"四路黑"的版本是故意的——直角弯（L 形）走到拐角时，
- * 线会先把一侧四路全部盖黑，靠这一条才能认出直角。
- * 横线（T 形/分岔）扫过时也会短暂出现四路黑，那部分由 Task_Update 里的
- * 确认拍数 + "刚见过 ALL 的封锁窗口"来过滤。 */
-    turn_right = ((Gray_Check[0] && Gray_Check[1] && Gray_Check[2] && !Gray_Check[3] && !Gray_Check[4]) ||
-                  (Gray_Check[0] && Gray_Check[1] && Gray_Check[2] && Gray_Check[3] && !Gray_Check[4]));
-    turn_left  = ((!Gray_Check[0] && !Gray_Check[1] && Gray_Check[2] && Gray_Check[3] && Gray_Check[4]) ||
-                  (!Gray_Check[0] && Gray_Check[1] && Gray_Check[2] && Gray_Check[3] && Gray_Check[4]));
+    turn_right = ((Gray_Check[0]&&Gray_Check[1]&&Gray_Check[2]&&!Gray_Check[3]&&!Gray_Check[4]) ||
+                  (Gray_Check[0]&&Gray_Check[1]&&Gray_Check[2]&&Gray_Check[3]&&!Gray_Check[4]));
+    turn_left  = ((!Gray_Check[0]&&!Gray_Check[1]&&Gray_Check[2]&&Gray_Check[3]&&Gray_Check[4]) ||
+                  (!Gray_Check[0]&&Gray_Check[1]&&Gray_Check[2]&&Gray_Check[3]&&Gray_Check[4]));
 
     if (turn_right) {
         return Gray_TurnRight;
@@ -76,12 +71,11 @@ GrayCirclePattern_t BSP_Gray_CirclePattern(void) {
     return Gray_Circle_None;
 }
 
-/* 中间三路压黑、两端全白。2 号路判汇合点用这个：
- * 汇合处是一个加宽的深色区，但要和直角弯（四路/五路黑）区分开，
- * 所以两端必须还是白的。 */
 int BSP_Gray_MidThree(void) {
-    return (Gray_Check[1] && Gray_Check[2] && Gray_Check[3] &&
-            !Gray_Check[0] && !Gray_Check[4]) ? 1 : 0;
+    if (Gray_Check[1] && Gray_Check[2] && Gray_Check[3]&&!Gray_Check[4]&&!Gray_Check[0]) {
+        return 1;
+    }
+    return 0;
 }
 
 int BSP_Gray_OnLine(void) {
