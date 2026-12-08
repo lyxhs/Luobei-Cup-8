@@ -736,43 +736,51 @@ def auto_loop():
     print("AUTO loop start", flush=True)
     n = 0
     while not auto_stop.is_set():
-        t0 = pytime.time()
-        n += 1
+        # 相机同一时刻只能一个人读：网页 /capture 也走 run_lock，这里不拿锁就会
+        # 两边同时 cam.read()，后到的那个报 "camera read failed"。
+        if not run_lock.acquire(timeout=2.0):
+            pytime.sleep(0.05)
+            continue
         try:
-            img = grab()
+            t0 = pytime.time()
+            n += 1
             try:
-                small = img.resize(320, 240)
-            except Exception:
-                small = img
-            watching = (t0 - last_view) < 2.0
-            if watching:
-                with img_lock:
-                    last_bgr = img
-                    last_jpg = jpeg_bytes(small, 55)
-            light, lights = lights_of(small, img.width(), img.height())
-            apply_light(light, lights)
-            auto_state["loops"] += 1
-            if n % AUTO_DIGIT_EVERY == 0:
-                top, digit, prob, agree = digit_once(img)
-                ok, scene = scene_gate(img)
-                too_small, sign_w = size_gate()
-                if too_small:
-                    ok = False
-                scene = dict(scene or {})
-                scene["w"] = sign_w
-                gate_stat["scene"] = scene
-                auto_state["scene"] = scene
-                if ok:
-                    apply_digit(top, digit, agree)
-                else:
-                    gate_stat["gated"] += 1
-                maybe_save_hard(img, digit, prob, agree and ok)
-                auto_state["digits"] = auto_state.get("digits", 0) + 1
-                auto_state["agree"] = agree
-                auto_state["prob"] = prob
-        except Exception as exc:
-            print("auto error:", exc, flush=True)
-            pytime.sleep(0.5)
+                img = grab()
+                try:
+                    small = img.resize(320, 240)
+                except Exception:
+                    small = img
+                watching = (t0 - last_view) < 2.0
+                if watching:
+                    with img_lock:
+                        last_bgr = img
+                        last_jpg = jpeg_bytes(small, 55)
+                light, lights = lights_of(small, img.width(), img.height())
+                apply_light(light, lights)
+                auto_state["loops"] += 1
+                if n % AUTO_DIGIT_EVERY == 0:
+                    top, digit, prob, agree = digit_once(img)
+                    ok, scene = scene_gate(img)
+                    too_small, sign_w = size_gate()
+                    if too_small:
+                        ok = False
+                    scene = dict(scene or {})
+                    scene["w"] = sign_w
+                    gate_stat["scene"] = scene
+                    auto_state["scene"] = scene
+                    if ok:
+                        apply_digit(top, digit, agree)
+                    else:
+                        gate_stat["gated"] += 1
+                    maybe_save_hard(img, digit, prob, agree and ok)
+                    auto_state["digits"] = auto_state.get("digits", 0) + 1
+                    auto_state["agree"] = agree
+                    auto_state["prob"] = prob
+            except Exception as exc:
+                print("auto error:", exc, flush=True)
+                pytime.sleep(0.5)
+        finally:
+            run_lock.release()
         target = AUTO_FAST_DT if (pytime.time() - last_view) < 2.0 else AUTO_TARGET_DT
         dt = pytime.time() - t0
         if dt < target:

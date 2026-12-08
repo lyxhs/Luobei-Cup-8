@@ -12,6 +12,7 @@ DET_CONF = float(os.environ.get("DET_CONF", "0.35"))
 
 _det = None
 _tried = False
+_miss = 0
 
 
 def _load():
@@ -20,7 +21,10 @@ def _load():
         return _det
     _tried = True
     try:
-        import nn
+        try:
+            from maix import nn          # MaixPy 4.x 的正确写法
+        except Exception:
+            import nn                    # 老版本 MaixPy 才有顶层 nn
     except Exception as exc:
         print("detbox: 没有 nn 模块，只能在相机上跑检测（%s）" % exc)
         return None
@@ -38,6 +42,7 @@ def _load():
 
 
 def detect(img):
+    global _miss
     det = _load() if DET else None
     if det is not None:
         try:
@@ -45,6 +50,14 @@ def detect(img):
         except Exception as exc:
             print("detbox: detect 异常 %s" % exc)
             objs = []
+
+        if not objs:
+            # 别刷屏：每 40 次空检打一行，方便判断是"模型没认出来"还是"没跑"
+            _miss += 1
+            if _miss % 40 == 1:
+                print("detbox: 本轮 0 框（conf=%.2f，累计空检 %d）" % (DET_CONF, _miss), flush=True)
+        else:
+            _miss = 0
 
         # 取分数最高
         best = None
