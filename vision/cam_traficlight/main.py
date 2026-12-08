@@ -1,7 +1,7 @@
 # 红绿灯识别：YOLO 找灯牌，再对框内做 HSV 判色，结果经串口发给主控。
 # 串口协议跟电控 bsp/bsp_vision_uart.c 对齐：AA 55 LEN CMD DATA CRC8
-# 灯色 00 灭 / 01 红 / 02 绿 / 03 黄，500ms 发一帧，没目标也要照发 00。
-# 检测框另外用 comm 协议投给 MaixVision，方便在电脑上看效果。
+# 灯色 00 灭 / 01 红 / 02 绿 / 03 黄，500ms 发一帧，没目标照发 00。
+# 检测框另外用 comm 协议投给 MaixVision，方便看效果。
 
 from maix import camera, display, image, nn, app, comm
 
@@ -10,7 +10,6 @@ import os
 import time as pytime
 import numpy as np
 
-# 模型优先用脚本同目录那份，整个文件夹拷到哪都能跑，没有才退回设备目录
 _HERE = os.path.dirname(os.path.abspath(__file__))
 model_path = os.path.join(_HERE, "model_333606.mud")
 if not os.path.exists(model_path):
@@ -24,28 +23,27 @@ APP_CMD_DETECT_RES = 0x02
 
 ENABLE_COLOR_JUDGE = True
 ENABLE_UART = True
-UART_DEV = "/dev/ttyS1"      # ttyS0 被 MaixVision 占了，别用
+UART_DEV = "/dev/ttyS1"      
 UART_BAUD = 115200
-SEND_INTERVAL_MS = 500       # 2Hz，验收要求每 500ms 一帧
-OFF_HOLD_MS = 300            # 丢目标后保持一会儿再报灭，防单帧漏检闪一下
+SEND_INTERVAL_MS = 500       # 2Hz
+OFF_HOLD_MS = 300            # 防单帧漏检
 
-SNAP_FLAG = "/tmp/snap.flag"  # touch 一下就存一张当前画面
+SNAP_FLAG = "/tmp/snap.flag"  
 SNAP_PATH = "/tmp/snap.jpg"
 
 
 class ColorJudge:
     def __init__(self):
         self.enable = True
-        self.v_highlight = 230    # 亮过这个算过曝
-        self.s_min = 70           # 饱和度太低算灰白
-        self.min_valid = 40       # 有效像素太少不判
+        self.v_highlight = 230  
+        self.s_min = 70         
+        self.min_valid = 40       
 
-        # H 用 OpenCV 的 0~180，红色跨 0 点所以分两段
         self.h_red = [(0, 10), (170, 180)]
         self.h_yellow = (20, 38)
         self.h_green = (45, 95)
 
-        self.w_red = 1.4          # 红绿过曝被稀释，给点权重补偿
+        self.w_red = 1.4         
         self.w_green = 1.3
         self.w_yellow = 1.0
         self.min_ratio = 0.25
@@ -53,7 +51,6 @@ class ColorJudge:
 
     @staticmethod
     def img_to_numpy(img):
-        # 各版本 MaixPy 方法名不一样，挨个试
         try:
             arr = img.to_numpy()
             if arr is not None:
@@ -88,7 +85,6 @@ class ColorJudge:
 
     @staticmethod
     def rgb_to_hsv(rgb):
-        # 自己算，不依赖 cv2。输出 h 0~180、s/v 0~255
         f = rgb.astype(np.float32) / 255.0
         r, g, b = f[:, :, 0], f[:, :, 1], f[:, :, 2]
 
@@ -113,7 +109,6 @@ class ColorJudge:
         return h, s * 255.0, v * 255.0
 
     def judge(self, img, box):
-        # 返回 "red"/"yellow"/"green"，判不出来给 None
         if not self.enable:
             return None
         try:
@@ -130,7 +125,7 @@ class ColorJudge:
                 print("[颜色] 转换失败:", e)
             return None
 
-        # 过曝的高光和灰白的背景都不参与统计
+        # 过曝的高光和灰白的背景不参与统计
         valid = (v <= self.v_highlight) & (s >= self.s_min)
         n_valid = int(valid.sum())
         if n_valid < self.min_valid:
@@ -166,10 +161,7 @@ class ColorJudge:
 
 class MainUart:
     # 帧：AA 55 LEN CMD DATA CRC8，LEN 只数 DATA，CRC 覆盖 LEN+CMD+DATA
-    # CRC8 多项式 0x07、初值 0x00，要和 Vision_Crc8Byte() 一致
-    # 类别得按名字查表：333606 是 green=0/red=1/yellow=2，跟协议对不上
-    # 另外绿灯是 02、黄灯是 03，老版是黄 02 绿 03，改协议最容易在这翻车
-
+    # CRC8 多项式 0x07、初值 0x00，和 Vision_Crc8Byte() 一致
     CMD_LIGHT = 0x22
     CODE = {"red": 0x01, "green": 0x02, "yellow": 0x03}
     OFF = 0x00
@@ -203,8 +195,6 @@ class MainUart:
             print("[串口] 已关闭（ENABLE_UART = False）")
             return
 
-        # ttyS1 的 A19/A18 出厂不是串口功能，不设 pinmap 的话
-        # 串口能打开、write 也返回成功，但数据根本到不了引脚
         _pinmap = {
             "/dev/ttyS0": ("A16", "UART0_TX", "A17", "UART0_RX"),
             "/dev/ttyS1": ("A19", "UART1_TX", "A18", "UART1_RX"),
@@ -276,8 +266,8 @@ def encode_objs(objs):
     return body
 
 
-_last_seen_ms = 0             # 上一次判出颜色的时刻
-_send_code = MainUart.OFF     # 当前要发的码
+_last_seen_ms = 0             
+_send_code = MainUart.OFF     
 _frame_cnt = 0
 
 while not app.need_exit():
@@ -303,7 +293,6 @@ while not app.need_exit():
                 if best_color is None or obj.score > best_color[1]:
                     best_color = (color, obj.score)
 
-    # 判出颜色就发；丢了目标先撑一会儿，超过 OFF_HOLD_MS 再报灭
     if ENABLE_UART and ENABLE_COLOR_JUDGE:
         now_ms = int(pytime.time() * 1000)
         if best_color is not None:
@@ -323,7 +312,6 @@ while not app.need_exit():
         except Exception as e:
             print("[快照] 失败:", e)
 
-    # 每 50 帧一行，ssh 里能确认程序活着、串口在发什么
     _frame_cnt += 1
     if _frame_cnt % 50 == 0:
         print(f"[运行] {_frame_cnt} 帧，颜色码=0x{_send_code:02X}，本帧目标 {len(objs)} 个")
