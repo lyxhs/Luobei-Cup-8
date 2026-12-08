@@ -34,14 +34,16 @@ typedef enum {
     CIRCLE_DONE        /* 已出圈（本场地只转一次，之后不再理会） */
 } TaskCircleState_t;
 
-/* 任务阶段：把"选路 -> 沿路 -> 跑圆 -> 跑完"分开。
- * 圆检测只在 CIRCLE 阶段生效，直角检测只在 FINISH 阶段生效，互不干扰。 */
+/* 任务阶段。按实际赛道拓扑划分：
+ *   起跑 → 横向分岔线（选路）→ 沿横线到端点转向上（ROUTE_RUN）
+ *   → 折线/直通道（CHANNEL，默认只跑 PID）→ 汇合点进圆（CIRCLE）→ 出圈进隧道（FINISH） */
 typedef enum {
-    TASK_PHASE_ROUTE_SELECT = 0,  /* 等 Gray_All，按 route 执行第一条路 */
-    TASK_PHASE_ROUTE_RUN,         /* 沿选定路线走，等下一次转弯/直行标记 */
-    TASK_PHASE_CIRCLE,            /* 只检测圆，直角转弯判断关闭 */
-    TASK_PHASE_FINISH,             /* 圆跑完，交给通用直角转弯判断 */
-    TASK_PHASE_MIDTHREE
+    TASK_PHASE_ROUTE_SELECT = 0,  /* 等分岔横线（全黑），按路线号做第一个动作 */
+    TASK_PHASE_ROUTE_RUN = 1,     /* 沿横线走，到端点按线形转向，进入通道 */
+    TASK_PHASE_CIRCLE = 2,        /* 绕圆：PID 跟随 + 回到汇合点/超时出圈 */
+    TASK_PHASE_FINISH = 3,        /* 出圈后：直角转弯开放，红绿灯生效 */
+    TASK_PHASE_CHANNEL = 4,       /* 折线或直通道：默认禁原地转，只跑 PID */
+    TASK_PHASE_MIDTHREE = 5       /* 已废弃，保留枚举避免调试口数值变化 */
 } TaskPhase_t;
 
 /**
@@ -49,18 +51,32 @@ typedef enum {
  * 不调用 Task_MissionConfig() 时，阶段机整体关闭，行为与原来完全一致。
  */
 typedef struct {
-    uint8_t route;      /* 路线号：1 = 右转，2 = 直行，3 = 左转 */
+    uint8_t route;      /* 路线号：1 = 左边通道，2 = 中间直行，3 = 右边通道 */
     uint8_t confirm_n;  /* 标记确认拍数（防抖），10ms/拍 */
     float   finish_vx;  /* 出圈后再转完一个直角弯的巡航速度 m/s（0 = 不提速） */
+    uint16_t channel_min_ms;  /* 进通道后至少走这么久才允许判汇合点，防止把分岔线当汇合点 */
+    uint8_t  channel_enter_n; /* 汇合点（5 路全黑）确认拍数 */
+    uint8_t  channel_turn;    /* 1 = 折线段按直角原地转；0 = 纯 PID 跟折线 */
+    uint16_t corner_guard_ms; /* 分岔转完后多久才允许判端点直角，避开拐角图案残留 */
+    uint16_t turn_delay_n;    /* 转弯前保持直行的控制拍数（10ms/拍），让车身越过路口再原地转 */
+    float    turn_creep_vx;   /* 转弯时叠加的前进速度 m/s：边走边转，探头才扫得到新线；0 = 原地转 */
+    uint8_t  turn_on_n;       /* 转完后"中间探头重新压线"要连续几拍才算上线 */
+    uint16_t lost_stop_ms;    /* 连续看不到黑线多久就停车保护（0 = 不启用） */
+    float    track_gain;      /* 灰度偏移 -> 角速度 的换算系数（0 = 用默认 2.2） */
+    uint8_t  turn_confirm_n;  /* "线拐到一侧"要连续几拍才认作路口（0 = 用默认 8） */
 } TaskMissionCfg_t;
 
 typedef struct {
-    uint16_t min_loop_ms;      /* 出圈两次"分开"之间的最短间隔，防止抖动误判 */
-    uint16_t max_loop_ms;      /* 兜底：一直没出圈也别把所有逻辑卡在 RUN */
-    uint16_t debug_stop_ms;    /* 调试：识别到进圈先停车多少 ms（0 = 不启用，正常跑） */
-    uint16_t enter_timeout_ms; /* 第 1 次分开后多久还没等到第 2 次，就判为假分开并恢复 */
-    uint8_t  enter_splits;     /* 进圈要连续检测到几次"分开"（本场地=2） */
-    uint8_t  exit_splits;      /* 出圈要连续检测到几次"分开"（本场地=2） */
+    uint16_t min_loop_ms;      /* 绕圈最少多久才认"回到汇合点"，防止刚进圈就误判 */
+    uint16_t max_loop_ms;      /* 兜底：绕这么久还没出圈就强制出圈 */
+    uint16_t debug_stop_ms;    /* 调试：识别到汇合点后先停多少 ms（0 = 不停） */
+    uint16_t junction_n;       /* 汇合点（5 路全黑）确认拍数；绕圈时同样用它判绕完一圈 */
+    uint16_t enter_timeout_ms; /* 已废弃，保留字段避免上层初始化报错 */
+    uint8_t  enter_splits;     /* 已废弃 */
+    uint8_t  exit_splits;      /* 已废弃 */
+    uint8_t  orbit_turn;       /* 1 = 进圆先转 90° 再跟线；0 = 直接跟线 */
+    uint8_t  orbit_dir;        /* orbit_turn 有效时：1 = 左转进圈，0 = 右转进圈 */
+    uint8_t  exit_dir;         /* 出圈转向：1 = 左转，0 = 右转（蓝方自动镜像） */
 } TaskCircleCfg_t;
 
 /**
@@ -115,6 +131,20 @@ TaskPhase_t Task_GetPhase(void);
 
 /** @brief 状态机内部实际持有的路线号（观测用，0 表示阶段机未启用） */
 uint8_t Task_GetRoute(void);
+
+/**
+ * @brief  场地方位：0 = 红方，1 = 蓝方
+ * @note   只影响"路线号 -> 向左还是向右"这一步。红外传感器读数是车身坐标，
+ *         与站在哪个半场无关，所以这里不做任何传感器镜像。
+ */
+void    Task_SetSide(uint8_t side);
+uint8_t Task_GetSide(void);
+
+/** @brief 红绿灯是否已解锁：进圆、进 FINISH 或超时兜底之后为 1 */
+uint8_t Task_GetLightArmed(void);
+
+/** @brief 当前阶段已持续的毫秒数（观测/调参用） */
+uint16_t Task_GetPhaseMs(void);
 
 /**
  * @brief  运行中修改路线号（给视觉选路用）

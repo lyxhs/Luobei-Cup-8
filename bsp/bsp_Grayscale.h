@@ -40,8 +40,15 @@ int  BSP_Gray_Choice(void);
 float BSP_Gray_Weight(GrayWeightMode_t mode);
 GrayCirclePattern_t BSP_Gray_CirclePattern(void);
 
-/* 中间 3 路（S1/S2/S3）压黑：2 号路末尾的分段标记 */
+/* 中间 3 路（S1/S2/S3）压黑：仅保留给旧判据，新阶段机不再使用 */
 int BSP_Gray_MidThree(void);
+
+/* 1 = 车正压在线中央（只有中间探头黑、两端白）。
+ * 转弯用它当"已经转到新线上"的判据：与"全白丢线"能明确区分开。 */
+int BSP_Gray_OnLine(void);
+
+/* 1 = 至少有一路压黑（没丢线） */
+int BSP_Gray_AnyBlack(void);
 
 void BSP_Gray_TurnCountAdd(void);
 int  BSP_Gray_TurnCountGet(void);

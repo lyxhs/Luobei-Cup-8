@@ -12,6 +12,7 @@
 /* ==================== 1. 控制循环 ==================== */
 #define CFG_CTRL_HZ              100      /* 电机速度环每秒跑多少次 */
 #define CFG_CTRL_DT              (1.0f / (float)CFG_CTRL_HZ)
+#define CFG_CTRL_MS              (1000U / (uint32_t)CFG_CTRL_HZ)   /* 一拍多少毫秒 */
 
 /* ==================== 2. 底盘几何 ==================== */
 /* 注：这三项是给底盘运动学模块用的，队友参数面板若也有这三项，以他的为准 */
@@ -23,6 +24,8 @@
 #define CFG_MAX_LINEAR_MPS       0.10f    /* 整车最大平移速度 m/s */
 #define CFG_MAX_ANGULAR_RPS      3.00f    /* 整车最大自转角速度 rad/s */
 #define CFG_WHEEL_MAX_RPM        350.0f   /* 单个电机最大转速 rpm */
+/* 车身角速度符号：+1 = 麦轮约定（正值左转），-1 = 整车装反时取反 */
+#define CFG_WZ_SIGN              (-1.0f)
 /* 由轮径和转速上限自动换算成线速度，不要手改 */
 #define CFG_WHEEL_MAX_MPS        (CFG_WHEEL_MAX_RPM * 2.0f * 3.14159265f * CFG_WHEEL_RADIUS / 60.0f)
 
@@ -51,50 +54,65 @@
  *
  * 即右边是 M1/M2，左边是 M3/M4，和 mecanum 的 FL/FR/RL/RR 下标不是同一个顺序，
  * 必须经过这层映射，否则转向会反（闭环变正反馈，车原地打转）。
- * 注：目前横移 vy 恒为 0（CFG_RC_VY_MAX=0），前/后怎么分不影响结果；
- *     以后启用横移时需要再核对前后。 */
-#define CFG_MAP_FL               2        /* 左前 = M3 */
-#define CFG_MAP_FR               0        /* 右前 = M1 */
-#define CFG_MAP_RL               3        /* 左后 = M4 */
-#define CFG_MAP_RR               1        /* 右后 = M2 */
+ * 前后方向按 bsp_motor.h 的连接器编号核对（实测：点 M3 转的是左后轮），
+ * 横移 vy 启用后也要靠这张表，别再随手填。 */
+#define CFG_MAP_FL               3        /* 左前 = M4（PA15/PB3，TIM2_CH1/2，CN5） */
+#define CFG_MAP_FR               1        /* 右前 = M2（PC6/PC7， TIM8_CH1/2，CN2） */
+#define CFG_MAP_RL               2        /* 左后 = M3（PB10/PB11，TIM2_CH3/4，CN4） */
+#define CFG_MAP_RR               0        /* 右后 = M1（PC8/PC9，  TIM8_CH3/4，CN3） */
 
-/* 方向/编码器取反掩码：bit0=M1 bit1=M2 bit2=M3 bit3=M4，装反了改这里。
- *
- * PCB 上右侧电机（M1=右后 CN3、M2=右前 CN2）是镜像安装的，
- * 电机线和编码器 A/B 相对左侧都反了，所以这两路要**驱动和编码同时取反**：
- *   M1/M2：驱动 0、编码 0 → 轮子稳稳地倒转（PID 以为到位了，不会狂转）
- *   M1/M2：驱动 1、编码 0 → 正反馈，狂转
- *   M1/M2：驱动 1、编码 1 → 正常正转、闭环稳定
- *
- * **这两个掩码一定要成对改**：只改一个就变成正反馈，表现是轮子不受控地狂转。
- * 标定方法：先只改驱动位，看轮子是不是正转；如果转了但速度失控，再把编码位一起置上。 */
-#define CFG_DRIVE_INVERT_MASK    0x03
-#define CFG_ENC_INVERT_MASK      0x03
+/* 方向/编码器取反掩码：bit0=M1 bit1=M2 bit2=M3 bit3=M4，某一路装反了就置 1。
+ * 两个掩码必须成对改：只改驱动会变成正反馈，轮子狂转。 */
+#define CFG_DRIVE_INVERT_MASK    0x0C
+#define CFG_ENC_INVERT_MASK      0x0C
 
 /* ==================== 8. 行为状态机参数 ==================== */
-#define CFG_LINE_VX              0.17f    /* 循迹时小车往前跑的速度 m/s */
+#define CFG_LINE_VX              0.12f    /* 循迹时小车往前跑的速度 m/s，先按这个调通，稳了再提 */
 #define CFG_TURN_WZ              1.45f    /* 转弯时原地自转的快慢 rad/s（左转正/右转负） */
-#define CFG_TURN_TIME_S          1.10f    /* 转弯转多久算完成（当前按时间转约90°） */
-#define CFG_TURN_TIMEOUT_S       1.60f    /* 转弯超过这个时间没转完就停车保护 */
+#define CFG_TURN_TIME_S          1.10f    /* 名义转角时间（1.45×1.10≈91°），弧形转弯时作"最短转多久" */
+#define CFG_TURN_TIMEOUT_S       2.20f    /* 转这么久还没重新压上线就停车保护 */
+#define CFG_TURN_CREEP_VX        0.08f    /* 转弯时叠加的前进速度 m/s：边走边转才扫得到新线；0=纯原地转（旧行为） */
+#define CFG_TURN_ON_N            3        /* 中间探头连续压黑 3 拍（30ms）才算转到新线上 */
 
 //循迹PID参数（灰度偏离黑线时往回修的力度）
 #define CFG_Tracking_PID_KP      0.135f
 #define CFG_Tracking_PID_KI      0.008f
 
-/* ==================== 9. 圆（相切环）识别 ==================== */
-#define CFG_CIRCLE_ENTER_SPLITS  2        /* 数到几次"两条线分开"判定进圈 */
-#define CFG_CIRCLE_EXIT_SPLITS   2        /* 数到几次"两条线分开"判定出圈 */
-#define CFG_CIRCLE_MIN_LOOP_MS   800      /* 两次分开之间最短间隔 ms，防止太快误判 */
-#define CFG_CIRCLE_MAX_LOOP_MS   12000    /* 进圈后超过这么久还没出圈，强制退出兜底 */
-#define CFG_CIRCLE_ENTER_TIMEOUT_MS 4000  /* 第1次分开后多久没等到第2次，判假分开恢复直行 */
-#define CFG_CIRCLE_DEBUG_STOP_MS 0      /* 调试用：进圈后原地停多久确认入口，调成 0 正常跑 */
+/* 灰度偏移 -> 角速度 的换算系数。原来 6.3，等于最外侧探头一压线就给 3 rad/s
+ * （0.17 m/s 下转弯半径只有 5.7cm），车必然甩出线；先按 2.2 试，满舵约 1.0 rad/s。 */
+#define CFG_TRACK_WZ_GAIN        2.2f
+
+/* 判"线拐到一侧"要连续几拍才认。原来 4 拍（40ms）太短，正常跑偏也会被当成路口原地转，
+ * 这是"直道上偶尔左右转"的直接来源。 */
+#define CFG_TURN_CONFIRM_N       8
+
+/* ==================== 9. 圆（闭合环）识别 ==================== */
+/* 场地上是一个闭合圆，底部与直通道汇合。判据不再用"切点"，改用：
+ *   进圈 = 通道上连续看到 5 路全黑（汇合点）
+ *   出圈 = 绕行中再次看到 5 路全黑（绕满一圈），或超过 max_loop 兜底 */
+#define CFG_CIRCLE_JUNCTION_N    4       /* 汇合点全黑确认拍数（10ms/拍） */
+#define CFG_CIRCLE_MIN_LOOP_MS   2500    /* 绕圈至少这么久才认"回到汇合点"，防刚进圈就误判 */
+#define CFG_CIRCLE_MAX_LOOP_MS   12000   /* 兜底：绕这么久还没出圈就强制出圈 */
+#define CFG_CIRCLE_ORBIT_TURN    0       /* 1 = 进圈先原地转 90° 再跟线；0 = 直接跟线（圆底径向接入用 0） */
+#define CFG_CIRCLE_ORBIT_DIR     0       /* 进圈转向：1 = 左转进入，0 = 右转进入（蓝方自动镜像） */
+#define CFG_CIRCLE_EXIT_DIR      1       /* 出圈转向：1 = 左转，0 = 右转（蓝方自动镜像） */
+#define CFG_CIRCLE_DEBUG_STOP_MS 0       /* 调试用：进圈后原地停多久确认入口，调成 0 正常跑 */
 
 /* ==================== 10. 路线选择（任务阶段机）==================== */
-/* 路线号 1=右转 2=直行 3=左转（进选路区后按它走） */
+/* 路线号 1=左边通道 2=中间直行 3=右边通道（红方；蓝方整体镜像） */
 #define CFG_ROUTE_CONFIRM_N  3    /* 路口标记要连续看到几拍才认（防压线抖动误判） */
-#define CFG_ROUTE_DEFAULT    3    /* 号码牌没识别出来时的回退路线（1右 2直 3左） */
+#define CFG_ROUTE_DEFAULT    2    /* 号码牌没识别出来时的回退路线（1左 2直 3右）；选 2 是因为直行最安全 */
+/* 强制路线：非 0 时忽略号码牌和视觉，直接用这条路线跑。
+ * 视觉没出数据的时候（Vis_Bytes_Val 不涨）必须靠它才能单独验证循迹，测完改回 0。 */
+#define CFG_FORCE_ROUTE      0
 #define CFG_ROUTE_WAIT_MS    3000 /* 发车后最多等号码牌多久，超时按回退路线走 */
 #define CFG_FINISH_VX        0.4f /* 出圈再转完直角弯后巡航的速度 m/s，0=不提速 */
+#define CFG_CORNER_GUARD_MS  900  /* 分岔转完后多久才允许判端点直角，避开拐角图案残留 */
+#define CFG_TURN_DELAY_N     4    /* 转弯前保持直行的拍数（10ms/拍）：太大就会切角冲过路口 */
+#define CFG_LOST_STOP_MS     500  /* 连续这么久看不到黑线就停车保护；0 = 关掉，继续按 PID 直行 */
+#define CFG_CHANNEL_MIN_MS   2000 /* 进通道后至少走这么久才允许判汇合点 */
+#define CFG_CHANNEL_ENTER_N  10   /* 汇合点全黑确认拍数：横线穿过≈12拍，折角只有几拍，取 10 分开两者 */
+#define CFG_CHANNEL_TURN_MODE 0   /* 折线段：0 = 纯 PID 跟折线；1 = 按直角原地转（旧行为） */
 
 /* ==================== 11. 遥控（LoRa，bsp_rc_link）==================== */
 #define CFG_RC_STICK_MAX         1000     /* 摇杆满杆的原始读数 */
@@ -103,7 +121,16 @@
 #define CFG_RC_WZ_MAX            2.00f    /* 手动模式满杆自转角速度 rad/s */
 #define CFG_RC_TAKEOVER_TH       80       /* 摇杆推过这个幅度就切成手动模式 */
 #define CFG_RC_TAKEBACK_MS       10000     /* 摇杆回中保持这么久自动交回循迹 */
-#define CFG_RC_LOST_STOP_MS       800      /* 失联后停车多久转回自动循迹（0 = 立即回自动） */
+#define CFG_RC_LOST_STOP_MS       200      /* 失联后停车多久转回自动循迹（0 = 立即回自动） */
+
+/* ==================== 12.0 串口分工（视觉 / LoRa）==================== */
+/* 板上两组全双工串口（见硬件 pinmap）：
+ *   串口 1 = U10（7P 排针）：PC12 = UART5_TX，PD2 = UART5_RX
+ *   串口 2 = H3 （4P 排针）：PC10 = UART4_TX，PC11 = UART4_RX
+ *
+ * 当前接法：视觉占串口 1（U10 / UART5），LoRa 接串口 2（H3 / UART4）。
+ * 要换回原接法（视觉 UART4、LoRa UART5），把下面这个宏改成 0 重新编译即可。 */
+#define CFG_VISION_ON_UART5       1
 
 /* ==================== 12. 视觉（红绿灯 + 号码牌）==================== */
 /* 视觉每帧 3 字节：0xAA 数据 0x55；颜色 1红 2绿 3黄 0灭，数字 1~9 */
@@ -117,5 +144,26 @@
 
 /* ==================== 13. 舵机（bsp_servo）==================== */
 #define CFG_SERVO_SWEEP_TEST      1       /* 1 = 1 号舵机 30°/150° 来回摆，自检用；接入机构后改 0 */
+
+/* ==================== 14. 场地方位（红蓝方）==================== */
+/* 红方：建筑区在左、中轴线在右；蓝方完全镜像。比赛抽签后现场设定。
+ * 只在遥控器待机（STANDBY）时长按 K8 切换，自动阶段中按键无效。 */
+#define CFG_TEAM_SIDE_DEFAULT     0       /* 上电默认：0 = 红方，1 = 蓝方 */
+#define CFG_SIDE_KEY              0x10    /* 遥控器 K8（PA6，bit4） */
+#define CFG_SIDE_HOLD_MS          1500    /* 按住多久算一次换边 */
+#define CFG_SIDE_STICK_TH         200     /* 摇杆回中判定阈值（满杆1000）；太小会被中位漂移挡住按键 */
+/* 换边反馈：按"点几下"区分，不依赖看哪个轮子转。
+ * 红方 = 抖 1 下，蓝方 = 抖 2 下（中间隔 CFG_SIDE_FB_GAP_MS）。0 = 关闭反馈。 */
+#define CFG_SIDE_FB_MS            250     /* 每一下点动的时长 ms */
+#define CFG_SIDE_FB_GAP_MS        250     /* 蓝方两下之间的停顿 ms */
+#define CFG_SIDE_FB_DUTY          0.45f   /* 点动占空比，太小会有轮子转不动看不出区别 */
+
+/* ==================== 15. 离线黑匣子（components_blackbox）==================== */
+/* 车跑起来接不了 ST-Link，所以把每拍的灰度位、偏移、vx/wz、阶段、状态存进 RAM。
+ * 车停稳 CFG_BB_STILL_MS 之后，自动从视觉口（串口1 / PC12）按 CSV 打印整段历史，
+ * 跑完接 USB-TTL 到 PC12+GND 就能在串口助手里存下来。
+ * 打印是阻塞的，约 5 秒，只在车停稳时触发。 */
+#define CFG_BB_STILL_MS           3000    /* 指令为零持续多久算"停稳" */
+#define CFG_BB_MIN_FRAMES         100     /* 少于这么多帧不打印，避免刚上电就打印空表 */
 
 #endif //APPLICATION_APP_CONFIG_H
