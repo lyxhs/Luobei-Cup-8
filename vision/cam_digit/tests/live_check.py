@@ -6,7 +6,7 @@
   python3 live_check.py                 # 抓 5 次，存 5 张图
   python3 live_check.py -n 20           # 抓 20 次
   python3 live_check.py -w 30           # 连续看 30 秒
-  python3 live_check.py -h 10.182.88.1  # 换 IP
+  python3 live_check.py -h 10.182.89.1  # 换 IP
 
 只用标准库，不用装任何东西。图存在 ./out/ 下。
 """
@@ -124,3 +124,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+

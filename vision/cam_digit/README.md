@@ -16,7 +16,9 @@
 | `decide.py` | 投票 / 迟滞 / 最小驻留 / 拒识（纯逻辑，无 maix 依赖） |
 | `signlock.py` | 从整帧里锁出灯牌并给出方形裁切框 |
 | `timelapse.py` | 每 10 分钟存一帧现场画面（长期采数据用，可停） |
-| `model/334921/` | 当前模型（三类 1/2/3，224×224 RGB） |
+| `models/335236/` | 分类模型（判 1/2/3，224×224 RGB）——默认用这个 |
+| `models/335220/` | YOLO 检测模型（只找牌的位置，单类 sign，320×320） |
+| `models/334921/` | 上一版分类模型（旧数据训的，留着对照，别部署） |
 | `tools/` | 开机自启、启停、关自启、掉电排查脚本 |
 | `tests/` | `serial6_test.py`（协议逐帧核对）、`test_decide.py`（投票逻辑） |
 
@@ -108,9 +110,11 @@ RELAX=1    python3 /root/web_test.py      # 放宽投票/拒识门槛，只用�
 ## 部署
 
 ```bash
-scp web_test.py serial6.py decide.py signlock.py timelapse.py root@10.182.88.1:/root/
-scp -r model/334921 root@10.182.88.1:/root/models/
-ssh root@10.182.88.1 "sh /root/startvision.sh"
+# 相机 IP 以现场为准，下面按当前这台写（10.182.89.1）
+scp web_test.py serial6.py decide.py signlock.py detbox.py timelapse.py root@10.182.89.1:/root/
+scp -r models/335236 root@10.182.89.1:/root/models/
+scp -r models/335220 root@10.182.89.1:/root/models/   # 想用 YOLO 找牌再传这个
+ssh root@10.182.89.1 "sh /root/startvision.sh"
 ```
 
 开机自启走 `/etc/init.d/S99web_test`（见 `tools/`）。**别用 `kill -9`**：硬杀会卡死相机 VI，

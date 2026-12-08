@@ -8,7 +8,7 @@ import time
 import json
 import urllib.request
 
-MODEL = os.environ.get("MODEL", "/root/models/334921/model_334921.mud")
+MODEL = os.environ.get("MODEL", "/root/models/335236/model_335236.mud")
 SERIAL_DEV = os.environ.get("UART_DEV", "/dev/serial0")
 HTTP = "http://127.0.0.1:8080/serial"
 
@@ -141,3 +141,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
