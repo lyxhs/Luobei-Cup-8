@@ -1,1 +1,3 @@
 .idea/editor.xml
+# local eval set (355 crops), not committed
+vision/cam_digit/eval_set/

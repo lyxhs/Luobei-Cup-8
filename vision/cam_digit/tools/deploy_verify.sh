@@ -69,11 +69,24 @@ done
 
 if [ "$FULL" = 1 ]; then
   say "== 6/6 评测（会比较慢）"
-  if R 'test -d /root/eval_set' >/dev/null 2>&1; then
-    say "-- 分类 355 张"
-    R 'cd /root && MODEL=/root/models/'"$MODEL_DIR"'/model_'"$MODEL_DIR"'.mud python3 eval_cls.py /root/eval_set' 2>&1 | sed 's/^/    /'
+  EVALSRC="${EVALSRC:-$HERE/eval_set}"
+  if ! R 'test -d /root/eval_set' >/dev/null 2>&1; then
+    if [ -d "$EVALSRC" ]; then
+      say "-- 相机上没有评测集，正在上传 $EVALSRC"
+      if tar cf - -C "$EVALSRC" . 2>/dev/null | $SSH root@"$HOST" 'mkdir -p /root/eval_set && tar xf - -C /root/eval_set'; then
+        pass "评测集已上传（$(find "$EVALSRC" -type f | wc -l) 张）"
+      else
+        fail "评测集上传失败"
+      fi
+    else
+      fail "本地也没有评测集（$EVALSRC），跳过"
+    fi
   else
-    fail "相机上还没有 /root/eval_set，先上传评测集（或用 --no-full 跳过这步）"
+    pass "相机上已有 /root/eval_set"
+  fi
+  if R 'test -d /root/eval_set' >/dev/null 2>&1; then
+    say "-- 分类评测"
+    R 'cd /root && MODEL=/root/models/'"$MODEL_DIR"'/model_'"$MODEL_DIR"'.mud python3 eval_cls.py /root/eval_set' 2>&1 | sed 's/^/    /'
   fi
 fi
 
