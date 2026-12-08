@@ -23,27 +23,27 @@ APP_CMD_DETECT_RES = 0x02
 
 ENABLE_COLOR_JUDGE = True
 ENABLE_UART = True
-UART_DEV = "/dev/ttyS1"      
+UART_DEV = "/dev/ttyS1"
 UART_BAUD = 115200
 SEND_INTERVAL_MS = 500       # 2Hz
 OFF_HOLD_MS = 300            # 防单帧漏检
 
-SNAP_FLAG = "/tmp/snap.flag"  
+SNAP_FLAG = "/tmp/snap.flag"
 SNAP_PATH = "/tmp/snap.jpg"
 
 
 class ColorJudge:
     def __init__(self):
         self.enable = True
-        self.v_highlight = 230  
-        self.s_min = 70         
-        self.min_valid = 40       
+        self.v_highlight = 230
+        self.s_min = 70
+        self.min_valid = 40
 
         self.h_red = [(0, 10), (170, 180)]
         self.h_yellow = (20, 38)
         self.h_green = (45, 95)
 
-        self.w_red = 1.4         
+        self.w_red = 1.4
         self.w_green = 1.3
         self.w_yellow = 1.0
         self.min_ratio = 0.25
@@ -266,8 +266,8 @@ def encode_objs(objs):
     return body
 
 
-_last_seen_ms = 0             
-_send_code = MainUart.OFF     
+_last_seen_ms = 0
+_send_code = MainUart.OFF
 _frame_cnt = 0
 
 while not app.need_exit():
