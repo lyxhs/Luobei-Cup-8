@@ -15,7 +15,7 @@ import serial6
 import signlock
 from maix import camera, image, nn
 
-MODEL = os.environ.get("MODEL", "/root/models/335236/model_335236.mud")
+MODEL = os.environ.get("MODEL", "/root/models/333104/model_333104.mud")
 TH = {
     "RED":    [[15, 100, 35, 127, 15, 127]],
     "YELLOW": [[45, 100, -30, 35, 40, 127]],
