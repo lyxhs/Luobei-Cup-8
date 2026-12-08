@@ -184,7 +184,11 @@ classifier = nn.Classifier(model=MODEL)
 print("模型:", MODEL, "类别:", classifier.labels, flush=True)
 
 cam = camera.Camera(CAM_W, CAM_H)
-disp = display.Display()
+disp = None
+try:
+    disp = display.Display()
+except Exception as exc:
+    print("显示器不可用（无头模式继续跑）:", exc, flush=True)
 
 uart = None
 try:
@@ -244,4 +248,5 @@ while not app.need_exit():
     if n % 30 == 0:
         print("[%d] box=%s digit=%s %.2f 发=%02X" % (n, box, label, prob, code), flush=True)
 
-    disp.show(img)
+    if disp is not None:
+        disp.show(img)
