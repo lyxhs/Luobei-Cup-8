@@ -58,7 +58,7 @@ UART_HandleTypeDef huart5;
 UART_HandleTypeDef huart2;
 
 /* USER CODE BEGIN PV */
-
+uint32_t cha = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -138,7 +138,7 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
     Motor_Running();
-    HAL_Delay(10);
+    HAL_Delay(9);
   }
   /* USER CODE END 3 */
 }
@@ -845,10 +845,14 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : S1_Pin */
+  /*Configure GPIO pin : S1_Pin
+    注意：PB2 同时是 BOOT1，原先这里配的是 GPIO_PULLDOWN。
+    内部下拉(~40k)会和灰度模块自带的上拉分压，S1 电平失真 → 五路全黑永远凑不齐，
+    TaskGray_All 一次都出不来（分岔/汇合点识别全挂）。
+    BOOT0=0 时 BOOT1 不参与启动，运行期不需要下拉，这里和 S2~S5 保持一致。 */
   GPIO_InitStruct.Pin = S1_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_PULLDOWN;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(S1_GPIO_Port, &GPIO_InitStruct);
 
   /*Configure GPIO pin : RGB_Pin */

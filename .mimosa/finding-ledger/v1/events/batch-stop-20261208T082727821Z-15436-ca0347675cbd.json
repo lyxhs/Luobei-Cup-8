@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "mimosa-finding-ledger-batch/v1",
+  "batchId": "stop-20261208T082727821Z-15436-ca0347675cbd",
+  "runId": "20261208T082727821Z-15436-ca0347675cbd",
+  "runStatus": "completed",
+  "coverage": {
+    "status": "complete",
+    "reasons": []
+  },
+  "source": {
+    "component": "zcode-hook",
+    "operationId": "Stop"
+  },
+  "revision": "1b18dfe207024c1bbb78134c644b101024586634",
+  "diffHash": "c4d445f6abd80816d4727eced48c8d2d118c869488cd3abe59cf83831aa280aa",
+  "rulesVersion": "unavailable",
+  "sessionHash": "36cb7a13ef44a011bb16a67078c237f6486f96fc76abf0cd3d0ffde7a58f816f",
+  "reportRef": ".mimosa/reports/task-review-sess_78d1b03c-17a5-40f2-937a-3dc64dac537d-20261208T082727821Z-15436-ca0347675cbd.json",
+  "events": [],
+  "observedFindingIds": [],
+  "verifiedFiles": [
+    {
+      "file": "application/app_config.h",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "application/Motion.c",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "bsp/bsp_motor.c",
+      "direct": "complete",
+      "projectContext": "partial"
+    }
+  ],
+  "recordedAt": "2026-12-08T08:27:28.176Z"
+}

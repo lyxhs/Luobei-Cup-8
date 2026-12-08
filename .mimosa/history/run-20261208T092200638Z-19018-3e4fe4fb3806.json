@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "mimosa-finding-history/v1",
+  "runId": "20261208T092200638Z-19018-3e4fe4fb3806",
+  "runStatus": "completed",
+  "errors": [],
+  "target": ".",
+  "revision": "1b18dfe207024c1bbb78134c644b101024586634",
+  "diffHash": "4aeb2e217317c721cfac163cf35add5226f7b2cb484127e1cd64d3d8cdb75ebe",
+  "rulesVersion": "unavailable",
+  "recordedAt": "2026-12-08T09:22:00.638Z",
+  "timing": {
+    "startedAt": "2026-12-08T09:21:59.851Z",
+    "completedAt": "2026-12-08T09:22:00.638Z",
+    "durationMs": 787
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "modelCalls": 0,
+    "measurement": "known-zero"
+  },
+  "findings": {
+    "total": 0,
+    "bySeverity": {},
+    "byStatus": {}
+  },
+  "coverage": {
+    "status": "complete",
+    "reasonCounts": {}
+  },
+  "evidenceBoundary": "static_only",
+  "immutableReport": ".mimosa/reports/task-review-sess_78d1b03c-17a5-40f2-937a-3dc64dac537d-20261208T092200638Z-19018-3e4fe4fb3806.json"
+}

@@ -124,6 +124,7 @@ static TaskMissionCfg_t s_mission_cfg = {
     .turn_creep_vx   = CFG_TURN_CREEP_VX,
     .turn_on_n       = CFG_TURN_ON_N,
     .lost_stop_ms    = CFG_LOST_STOP_MS,
+    .all_block_ms    = CFG_TURN_ALL_BLOCK_MS,
     .track_gain      = CFG_TRACK_WZ_GAIN,
     .turn_confirm_n  = CFG_TURN_CONFIRM_N,
 };

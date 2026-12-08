@@ -21,7 +21,7 @@
 #define CFG_HALF_TRACK           0.170f   /* 左右轮中心距的一半 m（麦轮装成 O 型填负值） */
 
 /* ==================== 3. 限速 ==================== */
-#define CFG_MAX_LINEAR_MPS       0.10f    /* 整车最大平移速度 m/s */
+#define CFG_MAX_LINEAR_MPS       0.5f    /* 整车最大平移速度 m/s */
 #define CFG_MAX_ANGULAR_RPS      3.00f    /* 整车最大自转角速度 rad/s */
 #define CFG_WHEEL_MAX_RPM        350.0f   /* 单个电机最大转速 rpm */
 /* 车身角速度符号：+1 = 麦轮约定（正值左转），-1 = 整车装反时取反 */
@@ -68,10 +68,10 @@
 
 /* ==================== 8. 行为状态机参数 ==================== */
 #define CFG_LINE_VX              0.12f    /* 循迹时小车往前跑的速度 m/s，先按这个调通，稳了再提 */
-#define CFG_TURN_WZ              1.45f    /* 转弯时原地自转的快慢 rad/s（左转正/右转负） */
+#define CFG_TURN_WZ              1.70f    /* 转弯时原地自转的快慢 rad/s（左转正/右转负） */
 #define CFG_TURN_TIME_S          1.10f    /* 名义转角时间（1.45×1.10≈91°），弧形转弯时作"最短转多久" */
-#define CFG_TURN_TIMEOUT_S       2.20f    /* 转这么久还没重新压上线就停车保护 */
-#define CFG_TURN_CREEP_VX        0.08f    /* 转弯时叠加的前进速度 m/s：边走边转才扫得到新线；0=纯原地转（旧行为） */
+#define CFG_TURN_TIMEOUT_S       3.30f    /* 转这么久还没重新压上线就停车保护 */
+#define CFG_TURN_CREEP_VX        0.00f    /* 转弯时叠加的前进速度 m/s：边走边转才扫得到新线；0=纯原地转（旧行为） */
 #define CFG_TURN_ON_N            3        /* 中间探头连续压黑 3 拍（30ms）才算转到新线上 */
 
 //循迹PID参数（灰度偏离黑线时往回修的力度）
@@ -82,16 +82,21 @@
  * （0.17 m/s 下转弯半径只有 5.7cm），车必然甩出线；先按 2.2 试，满舵约 1.0 rad/s。 */
 #define CFG_TRACK_WZ_GAIN        2.2f
 
-/* 判"线拐到一侧"要连续几拍才认。原来 4 拍（40ms）太短，正常跑偏也会被当成路口原地转，
- * 这是"直道上偶尔左右转"的直接来源。 */
-#define CFG_TURN_CONFIRM_N       8
+/* 判"线拐到一侧"要连续几拍才认。
+ * 取 10 拍（100ms）：直角弯会一直保持"四路黑"，数得够；
+ * 横线扫过只是短暂经过四路黑，数不到 10 拍就已经变 ALL 并被清零。
+ * 这 100ms 顺便就是转弯前的"往前直行一段"（0.12m/s ≈ 12mm）。 */
+#define CFG_TURN_CONFIRM_N       10
+/* 见过 ALL 之后多久内禁止起转（ms）。
+ * 横线扫过有"进入"和"离开"两次四路黑，这一条挡住离开那一次。 */
+#define CFG_TURN_ALL_BLOCK_MS    300
 
 /* ==================== 9. 圆（闭合环）识别 ==================== */
 /* 场地上是一个闭合圆，底部与直通道汇合。判据不再用"切点"，改用：
  *   进圈 = 通道上连续看到 5 路全黑（汇合点）
  *   出圈 = 绕行中再次看到 5 路全黑（绕满一圈），或超过 max_loop 兜底 */
 #define CFG_CIRCLE_JUNCTION_N    4       /* 汇合点全黑确认拍数（10ms/拍） */
-#define CFG_CIRCLE_MIN_LOOP_MS   2500    /* 绕圈至少这么久才认"回到汇合点"，防刚进圈就误判 */
+#define CFG_CIRCLE_MIN_LOOP_MS   500    /* 绕圈至少这么久才认"回到汇合点"，防刚进圈就误判 */
 #define CFG_CIRCLE_MAX_LOOP_MS   12000   /* 兜底：绕这么久还没出圈就强制出圈 */
 #define CFG_CIRCLE_ORBIT_TURN    0       /* 1 = 进圈先原地转 90° 再跟线；0 = 直接跟线（圆底径向接入用 0） */
 #define CFG_CIRCLE_ORBIT_DIR     0       /* 进圈转向：1 = 左转进入，0 = 右转进入（蓝方自动镜像） */
@@ -108,10 +113,13 @@
 #define CFG_ROUTE_WAIT_MS    3000 /* 发车后最多等号码牌多久，超时按回退路线走 */
 #define CFG_FINISH_VX        0.4f /* 出圈再转完直角弯后巡航的速度 m/s，0=不提速 */
 #define CFG_CORNER_GUARD_MS  900  /* 分岔转完后多久才允许判端点直角，避开拐角图案残留 */
-#define CFG_TURN_DELAY_N     4    /* 转弯前保持直行的拍数（10ms/拍）：太大就会切角冲过路口 */
-#define CFG_LOST_STOP_MS     500  /* 连续这么久看不到黑线就停车保护；0 = 关掉，继续按 PID 直行 */
+#define CFG_TURN_DELAY_N     50    /* 转弯前保持直行的拍数（10ms/拍）：太大就会切角冲过路口 */
+#define CFG_LOST_STOP_MS     10000 /* 连续这么久看不到黑线才停车保护；0 = 关掉。
+                                   * 原来是 500ms，但 2 号路的第二个直角弯处会短暂丢线，
+                                   * 500ms 就直接刹停了，改 10s 当纯安全网用。
+                                   * 注意 0.12m/s 下 10s 会跑出约 1.2m，别指望它救命。 */
 #define CFG_CHANNEL_MIN_MS   2000 /* 进通道后至少走这么久才允许判汇合点 */
-#define CFG_CHANNEL_ENTER_N  10   /* 汇合点全黑确认拍数：横线穿过≈12拍，折角只有几拍，取 10 分开两者 */
+#define CFG_CHANNEL_ENTER_N  8   /* 汇合点确认拍数：中间三路压黑 + 两端白，连续几拍才认 */
 #define CFG_CHANNEL_TURN_MODE 0   /* 折线段：0 = 纯 PID 跟折线；1 = 按直角原地转（旧行为） */
 
 /* ==================== 11. 遥控（LoRa，bsp_rc_link）==================== */

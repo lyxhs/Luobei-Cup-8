@@ -40,7 +40,8 @@ int  BSP_Gray_Choice(void);
 float BSP_Gray_Weight(GrayWeightMode_t mode);
 GrayCirclePattern_t BSP_Gray_CirclePattern(void);
 
-/* 中间 3 路（S1/S2/S3）压黑：仅保留给旧判据，新阶段机不再使用 */
+/* 中间三路（下标 1/2/3）压黑、两端全白。2 号路判汇合点用这个：
+ * 两端必须白，才能和直角弯的四路/五路黑区分开。 */
 int BSP_Gray_MidThree(void);
 
 /* 1 = 车正压在线中央（只有中间探头黑、两端白）。
