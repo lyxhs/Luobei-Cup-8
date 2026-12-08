@@ -151,12 +151,34 @@ def softmax(logits):
     return [v / s for v in e]
 
 
+def _prob_list(ret):
+    """classify 的返回值可能是 [概率...]，也可能是 [(下标, 数值)...]，统一成概率列表"""
+    if not ret:
+        return []
+    first = ret[0]
+    if isinstance(first, (tuple, list)):
+        vals = [float(item[1]) for item in ret]
+        total = sum(vals)
+        if total <= 0:
+            return []
+        if abs(total - 1.0) < 0.01:
+            return vals
+        m = max(vals)
+        e = [math.exp(v - m) for v in vals]
+        s = sum(e) or 1.0
+        return [v / s for v in e]
+    vals = [float(v) for v in ret]
+    total = sum(vals)
+    if abs(total - 1.0) < 0.01:
+        return vals
+    return softmax(vals)
+
+
 def classify_square(sq):
     """classify 有滞后：第一张返回全 0，必须连调两次取第二次"""
     im = sq.copy()
     classifier.classify(im, softmax=False)
-    logits = classifier.classify(im, softmax=False)
-    probs = softmax(logits)
+    probs = _prob_list(classifier.classify(im, softmax=False))
     if not probs:
         return None, 0.0
     idx = max(range(len(probs)), key=lambda i: probs[i])
@@ -249,4 +271,8 @@ while not app.need_exit():
         print("[%d] box=%s digit=%s %.2f 发=%02X" % (n, box, label, prob, code), flush=True)
 
     if disp is not None:
-        disp.show(img)
+        try:
+            disp.show(img)
+        except Exception as exc:
+            print("显示失败，后续只跑识别:", exc, flush=True)
+            disp = None
