@@ -51,6 +51,7 @@ typedef struct {
     uint8_t route;      /* 路线号：1 = 左，2 = 直行，3 = 右（蓝方自动镜像） */
     uint8_t confirm_n;  /* 标记确认拍数（防抖），10ms/拍 */
     float   finish_vx;  /* 出圈后再转完一个直角弯的巡航速度 m/s（0 = 不提速） */
+    uint16_t route_run_guard_ms; /* 选路完成后多久内禁止判交汇点（0 = 不封锁） */
 } TaskMissionCfg_t;
 
 /**
@@ -65,6 +66,7 @@ typedef struct {
     uint16_t enter_timeout_ms; /* 第 1 次分开后多久还没等到第 2 次，就判为假分开并恢复 */
     uint8_t  enter_splits;     /* 进圈要连续检测到几次"分开"（本场地=2） */
     uint8_t  exit_splits;      /* 出圈要连续检测到几次"分开"（本场地=2） */
+    uint8_t  exit_total_n;     /* 进圈之后再数几个切线算出口 */
 } TaskCircleCfg_t;
 
 /**

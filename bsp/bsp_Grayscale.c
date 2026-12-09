@@ -10,8 +10,9 @@ static int s_turn_count = 0;
 
 static float Weight[5];
 
-static const float s_weight_circle_ls[5] = { 1.2f, 1.0f, 0.0f, -0.33f, -1.0f };
-static const float s_weight_circle[5]    = { 5.0f, 2.0f,  0.0f, -1.0f,   -1.0f };
+static const float s_weight_circle_ls[5] = { 2.0f, 1.4f, 0.0f, -1.2f, -1.0f };
+static const float s_weight_circle[5]    = { 4.0f, 2.0f,  0.0f, -1.0f,   -1.0f };
+static const float s_weight_circle_after[5]    = { 2.5f, 1.8f,  0.0f, -1.8f,   -2.5f };
 
 /* S1~S5 = PB2 / PB1 / PB0 / PC5 / PC4（H4.1~H4.5），下标 0 = 最右 = S1 */
 static GPIO_TypeDef * const s_port[5] =
@@ -24,11 +25,11 @@ static const uint16_t s_pin[5] =
 };
 
 void BSP_Gray_Init(void) {
-    Weight[0] = 3.5f;
-    Weight[1] = 1.2f;
+    Weight[0] = 2.8f;
+    Weight[1] = 1.8f;
     Weight[2] = 0;
-    Weight[3] = -1.2f;
-    Weight[4] = -3.5f;
+    Weight[3] = -1.8f;
+    Weight[4] = -2.8f;
 }
 
 static void BSP_Gray_ReadMask(void) {
@@ -74,9 +75,10 @@ int BSP_Gray_MidThree(void) {
 float BSP_Gray_Weight(GrayWeightMode_t mode) {
     const float *tbl;
     switch (mode) {
-    case Gray_WeightMode_CircleLS: tbl = s_weight_circle_ls; break;
-    case Gray_WeightMode_Circle:   tbl = s_weight_circle;    break;
-    default:                       tbl = Weight;             break;
+    case Gray_WeightMode_CircleLS: tbl = s_weight_circle_ls;    break;
+    case Gray_WeightMode_Circle:   tbl = s_weight_circle;       break;
+    case Gray_WeightMode_After:    tbl = s_weight_circle_after; break;
+    default:                       tbl = Weight;                break;
     }
 
     float w = 0;

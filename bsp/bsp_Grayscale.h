@@ -19,7 +19,8 @@ extern int Gray_Check[5];
 typedef enum {
     Gray_WeightMode_Straight = 0,  /* 正常循迹：用内部 Weight[] 表 */
     Gray_WeightMode_CircleLS = 1,  /* 第一次"分开"之后、过渡弧上：软表，不猛拉 */
-    Gray_WeightMode_Circle   = 2   /* 真正在圆上：右侧强拉、忽略最左探头 */
+    Gray_WeightMode_Circle   = 2,  /* 真正在圆上：右侧强拉、忽略最左探头 */
+    Gray_WeightMode_After    = 3   /* 刚出圈、还没到下一个直角弯：用出圈专用表 */
 } GrayWeightMode_t;
 
 /* 圆（相切环）特征：只描述"当前这一拍"的传感器图案。

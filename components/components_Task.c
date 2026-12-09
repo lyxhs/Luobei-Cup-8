@@ -47,6 +47,9 @@ static uint8_t  s_circle_enabled = 0U;
 static TaskCircleState_t s_circle_state = CIRCLE_ARMED;
 static int      s_circle_prev_tan = 0;  /* 上一拍是否为分开图案（做上升沿检测） */
 static uint8_t  s_circle_splits = 0U;   /* 当前阶段已数到几次"分开" */
+static uint8_t  s_circle_tan_total = 0U;/* 全程累计切线个数（进圈+出圈，不随阶段清零） */
+static uint8_t  s_circle_tan_base = 0U; /* 进圈完成时的切线数：出口 = 在此基础上再数 N 个 */
+static uint8_t  s_after_circle = 0U;    /* 1 = 刚出圈、还没到下一个直角弯：用 After 权重表 */
 static float    s_circle_arm_ms = 0.0f; /* 第 1 次"分开"之后累计的毫秒数（假分开超时用） */
 static float    s_circle_ms = 0.0f;     /* 进入 RUN 之后累计的毫秒数 */
 /* 注意：原地转弯期间扫到的"分开"图案一律不计。
@@ -91,6 +94,9 @@ static void Task_CircleReset(void) {
     s_circle_state = CIRCLE_ARMED;   /* 不再需要等前置直角弯，上电即武装 */
     s_circle_prev_tan = 0;
     s_circle_splits = 0U;
+    s_circle_tan_total = 0U;         /* 复位全程切线计数：进圈重新从第 1 次开始 */
+    s_circle_tan_base = 0U;
+    s_after_circle = 0U;
     s_circle_arm_ms = 0.0f;
     s_circle_ms = 0.0f;
 }
@@ -212,6 +218,9 @@ static int Circle_TangentEdge(GrayCirclePattern_t pat) {
     int tan = (pat == Gray_Circle_Tangent) ? 1 : 0;
     int rise = (tan && !s_circle_prev_tan) ? 1 : 0;
     s_circle_prev_tan = tan;
+    if (rise && s_circle_tan_total < 255U) {
+        s_circle_tan_total++;      /* 全程累计：第 1/2 次进圈，第 3 次出圈 */
+    }
     return rise;
 }
 
@@ -246,6 +255,7 @@ static void Task_Circle_Tick(float dt, int tangent_edge) {
                 s_circle_splits = 0U;
                 s_circle_arm_ms = 0.0f;
                 s_circle_ms = 0.0f;
+                s_circle_tan_base = s_circle_tan_total;   /* 记下进圈时的切线数 */
                 if (s_circle_cfg.debug_stop_ms != 0U) {
                     s_circle_state = CIRCLE_HOLD;
                 } else {
@@ -267,13 +277,14 @@ static void Task_Circle_Tick(float dt, int tangent_edge) {
 
     case CIRCLE_RUN:
         s_circle_ms += dt * 1000.0f;
-        if (tangent_edge && s_circle_ms >= s_circle_cfg.min_loop_ms) {
-            if (s_circle_splits < 255U) { s_circle_splits++; }
-            if (s_circle_splits >= s_circle_cfg.exit_splits) {
-                s_circle_state = CIRCLE_DONE;
-                Tracking_PID_Reset();
-                BSP_Gray_TurnCountClear();
-            }
+        /* 出圈判据：进圈之后再数 N 个切线就算出口（默认 1，加上进圈的 2 次相当于全程第 3 次）。
+         * 原来直接比"全程第 3 次"，绕圆时 S1 常常一直黑，图案不再产生上升沿，
+         * 第 3 个边沿压根不来 → 一直留在圆里。按"进圈后的增量"数就稳了。 */
+        if (s_circle_ms >= s_circle_cfg.min_loop_ms &&
+            (uint8_t)(s_circle_tan_total - s_circle_tan_base) >= s_circle_cfg.exit_total_n) {
+            s_circle_state = CIRCLE_DONE;
+            Tracking_PID_Reset();
+            BSP_Gray_TurnCountClear();
         } else if (s_circle_ms >= s_circle_cfg.max_loop_ms) {
             s_circle_state = CIRCLE_DONE;
             Tracking_PID_Reset();
@@ -303,19 +314,23 @@ static int Task_CirclePhaseActive(void) {
     return (s_phase == TASK_PHASE_CIRCLE);
 }
 
+/* 通用直角转弯判据在哪些阶段开放。
+ * 选路（ROUTE_SELECT）和沿路（ROUTE_RUN）阶段一律关闭：
+ * 那两段的转向由阶段机自己发起，带红蓝镜像；
+ * 通用判据只看原始灰度图案、不镜像，会在 ALL 凑齐之前抢先起转
+ * （横向线先出现"四路黑"→ 被判成 TurnLeft/Right），导致蓝方也左转。
+ * 只在 FINISH（隧道段）开放。 */
 static int Task_TurnLogicEnabled(void) {
     if (s_mission_enabled) {
-        return (s_phase == TASK_PHASE_ROUTE_SELECT ||
-                s_phase == TASK_PHASE_ROUTE_RUN ||
-                s_phase == TASK_PHASE_FINISH);
+        return (s_phase == TASK_PHASE_FINISH);
     }
     return !Task_Circle_SuppressTurn();
 }
 
 /* 转弯前保持直行的拍数（10ms/拍），V2.2 原值 45。
- * 45 拍 ≈ 450ms，0.17m/s 下先直行约 7.6cm 再转，路口容易切角、二次触发；
- * 若出现"转多了 / 冲过路口"，先把这个值降到 4 试。 */
-#define TASK_TURN_DELAY_N   45
+ * 60 拍 ≈ 600ms，0.17m/s 下先直行约 10.2cm 再转；
+ * 若出现"转多了 / 冲过路口"，把这个值降到 15~20 试。 */
+#define TASK_TURN_DELAY_N   60
 
 static void Task_StartTurnEx(int left, float wz, float time_s) {
     float margin = s_turn_to_def - s_turn_time_def;   /* 默认余量，通常 0.5s */
@@ -332,6 +347,7 @@ static void Task_StartTurnEx(int left, float wz, float time_s) {
     s_turn_arm = 0U;
     s_turn_delay_time = TASK_TURN_DELAY_N;
     s_turn_timer = 0.0f;
+    s_after_circle = 0U;      /* 出圈后已经走到下一个直角弯：After 表可以退场了 */
     Tracking_PID_Reset();
     s_state = left ? TASK_TURN_LEFT : TASK_TURN_RIGHT;
 }
@@ -378,15 +394,27 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
         break;
 
     case TASK_PHASE_ROUTE_RUN:
+        /* 选路完成后先走满 route_run_guard_ms 再允许判交汇点：
+         * 刚拐上横线/刚过路口时，分岔线残留和拐角图案很容易被当成汇合点。
+         * 计时用 s_phase_ms，它只在循迹状态累加（转弯期间冻结），
+         * 所以这 5 秒是从"路口那一转结束"开始算的。 */
+        if (s_phase_ms < s_mission_cfg.route_run_guard_ms) {
+            s_phase_cnt = 0U;
+            break;
+        }
+
         if (s_mission_cfg.route == 1U) {
-            if (mgray == TaskGray_TurnRight || BSP_Gray_MidThree()) {
+            /* 横线尽头：看到"中间三路黑"或"线往左拐"就右转一个角度进圆。
+             * 这里用物理图案 gray（不再过红蓝镜像），方向也写死为右转，
+             * 和现场实测一致；换回红方时如果要镜像，把 gray 换回 mgray。 */
+            if (gray == TaskGray_TurnLeft || BSP_Gray_MidThree()) {
                 if (s_phase_cnt < 65535U) { s_phase_cnt++; }
             } else {
                 s_phase_cnt = 0U;
             }
             if (s_phase_cnt >= s_mission_cfg.confirm_n) {
                 s_phase_cnt = 0U;
-                Task_StartTurnEx(Task_MirrorLeft(1), 1.1f, 1.1f);
+                Task_StartTurnEx(0, 0.3f, 1.0f);   /* 0 = 右转，1.1 rad/s × 1.1 s ≈ 69° */
                 s_phase = TASK_PHASE_CIRCLE;
                 s_phase_ms = 0U;
                 s_light_armed = 1U;
@@ -437,6 +465,9 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
         if (s_circle_state == CIRCLE_DONE) {
             s_phase = TASK_PHASE_FINISH;
             s_phase_ms = 0U;
+            /* 刚出圈：出口那个拐角图案会被 FINISH 的通用直角判据抢转，
+             * 先封锁一段时间再放开。 */
+            s_after_circle = 1U;   /* 出圈后先按 After 表跟，别被切点往右带 */
             /* 记下出圈时的转弯计数，FINISH 里等它涨一次（= 又转完一个弯）再提速 */
             s_boost_base = (uint16_t)BSP_Gray_TurnCountGet();
             s_boost_done = 0U;
@@ -585,10 +616,22 @@ TaskState_t Task_GetState(void) {
 }
 
 GrayWeightMode_t Task_GetWeightMode(void) {
+    /* 刚出圈、还没走到下一个直角弯：用出圈专用表，
+     * 否则切点图案会把车往右带一点，下一个直角弯就被错过了。 */
+    if (s_after_circle != 0U) {
+        return Gray_WeightMode_After;
+    }
     if (!s_circle_enabled || !Task_CirclePhaseActive()) {
         return Gray_WeightMode_Straight;
     }
-    if (s_circle_state == CIRCLE_HOLD || s_circle_state == CIRCLE_RUN) {
+    if (s_circle_state == CIRCLE_HOLD) {
+        return Gray_WeightMode_Circle;
+    }
+    if (s_circle_state == CIRCLE_RUN) {
+        /* 已经数到出口那一次切线：切回软表，出圈这段别猛拉 */
+        if ((uint8_t)(s_circle_tan_total - s_circle_tan_base) >= s_circle_cfg.exit_total_n) {
+            return Gray_WeightMode_CircleLS;
+        }
         return Gray_WeightMode_Circle;
     }
     /* 过了第一次"分开"、还在过渡弧上：用软表，别猛拉 */

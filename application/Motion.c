@@ -105,12 +105,14 @@ static const TaskCircleCfg_t s_circle_cfg = {
     .enter_timeout_ms = CFG_CIRCLE_ENTER_TIMEOUT_MS,
     .enter_splits     = CFG_CIRCLE_ENTER_SPLITS,
     .exit_splits      = CFG_CIRCLE_EXIT_SPLITS,
+    .exit_total_n     = CFG_CIRCLE_EXIT_TANGENT_N,
 };
 
 static TaskMissionCfg_t s_mission_cfg = {
     .route           = CFG_ROUTE_DEFAULT,
     .confirm_n       = CFG_ROUTE_CONFIRM_N,
     .finish_vx       = CFG_FINISH_VX,
+    .route_run_guard_ms = CFG_ROUTE_RUN_GUARD_MS,
 };
 
 void Motor_Get_Speed(int id) {
@@ -404,6 +406,27 @@ void Tracking_Motion(void) {
     s_prev_rc_mode = rc_mode;
 
     Task_State_Val = (int)Task_GetState();
+
+    /* 起转的那一拍，把 4 路速度环的积分 + 反馈滤波全清掉。
+     * 上一拍还在 +62rpm（积分是正的），下一拍要求某两路 -78rpm，
+     * 不清积分的话 PID 输出还是正的，会被下面的方向钳位卡在 0，
+     * 反向那两路要等积分泄掉才出力 —— 表现就是"一边前进一边转"，
+     * 转不到中心，而是绕着另一侧画弧。 */
+    {
+        static int s_prev_motion_state = 0;
+        int st = (int)Task_GetState();
+        int was_turn = (s_prev_motion_state == (int)TASK_TURN_LEFT ||
+                        s_prev_motion_state == (int)TASK_TURN_RIGHT);
+        int is_turn  = (st == (int)TASK_TURN_LEFT || st == (int)TASK_TURN_RIGHT);
+
+        if (is_turn && !was_turn) {
+            for (int i = 0; i < MECANUM_WHEEL_COUNT; i++) {
+                PID_Reset(i);
+                LPF_Reset(&s_speed_lpf[i]);
+            }
+        }
+        s_prev_motion_state = st;
+    }
     Task_Phase_Val = (int)Task_GetPhase();
     Task_Phase_Ms_Val = (int)Task_GetPhaseMs();
     Light_Armed_Val = (int)Task_GetLightArmed();
