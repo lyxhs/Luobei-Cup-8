@@ -2,7 +2,7 @@
 # 在相机上切换视觉程序。相机同一时间只认一个进程，切之前必须停干净，
 # 否则 VI 会卡住，只能断电重启。
 #   sh vision_switch.sh mine|web|stop|status
-#   mine   我的红绿灯程序，发新协议 AA 55 LEN CMD DATA CRC8
+#   mine   我的红绿灯程序，发新协议 AA 55 CMD DATA（4 字节）
 #   web    队里的数字识别程序，发旧协议 AA <code> 55
 #   stop   只停不起
 #   status 看看现在谁在跑

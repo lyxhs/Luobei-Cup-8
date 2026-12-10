@@ -20,31 +20,17 @@ static int pass = 0, fail = 0;
     else      { printf("  [FAIL] %s\n", msg); fail++; }              \
   } while (0)
 
-// 组帧用的 CRC8，照 main.py 那边的方式另写一遍，
-// 不跟驱动共用代码，免得自己验自己
-static uint8_t crc8(const uint8_t *buf, int n) {
-  uint8_t c = 0x00;
-  for (int i = 0; i < n; i++) {
-    c ^= buf[i];
-    for (int k = 0; k < 8; k++) {
-      c = (c & 0x80) ? (uint8_t)((c << 1) ^ 0x07) : (uint8_t)(c << 1);
-    }
-  }
-  return c;
-}
-
 // 等效于串口线上真来了一个字节
 static void feed_byte(uint8_t b) {
   *g_rx_buf = b;
   HAL_UART_RxCpltCallback(&huart4);
 }
 
+// AA 55 CMD DATA，固定 4 字节
 static void feed_frame(uint8_t cmd, uint8_t data) {
-  uint8_t body[3] = { 1, cmd, data };
-  uint8_t f[6] = { 0xAA, 0x55, 1, cmd, data, crc8(body, 3) };
-  printf("    帧: %02X %02X %02X %02X %02X %02X\n",
-         f[0], f[1], f[2], f[3], f[4], f[5]);
-  for (int i = 0; i < 6; i++) feed_byte(f[i]);
+  uint8_t f[4] = { 0xAA, 0x55, cmd, data };
+  printf("    帧: %02X %02X %02X %02X\n", f[0], f[1], f[2], f[3]);
+  for (int i = 0; i < 4; i++) feed_byte(f[i]);
 }
 
 // 每 10ms 调一次 Vision_Update，跟固件主循环一样
@@ -80,21 +66,19 @@ int main(void) {
   CHECK((int)(unsigned char)Vision_GetColor() == 1, "跳过垃圾仍收到红");
   CHECK(Vision_GetFrameCount() == 1, "垃圾不多算帧");
 
-  printf("\n4) CRC 写错\n");
+  printf("\n4) 半帧断掉后能恢复\n");
   VisionUart_Init();
-  feed_frame(0x22, 0x01);
-  uint32_t n0 = Vision_GetFrameCount();
-  feed_byte(0xAA); feed_byte(0x55); feed_byte(0x01);
-  feed_byte(0x22); feed_byte(0x02); feed_byte(0x00);   // 末字节故意错
-  CHECK(Vision_GetFrameCount() == n0, "CRC 错的帧丢掉");
-  CHECK((int)(unsigned char)Vision_GetColor() == 1, "颜色没被错帧改掉");
-
-  printf("\n5) LEN 超过上限\n");
-  VisionUart_Init();
-  feed_byte(0xAA); feed_byte(0x55); feed_byte(0x09);   // 上限 8
-  feed_byte(0x22); feed_byte(0x01); feed_byte(0x00);
+  feed_byte(0xAA); feed_byte(0x55); feed_byte(0x22);   // 少了 DATA
   feed_frame(0x22, 0x03);
-  CHECK((int)(unsigned char)Vision_GetColor() == 3, "越界后能重新同步，收到黄");
+  feed_frame(0x22, 0x03);
+  CHECK((int)(unsigned char)Vision_GetColor() == 3, "重新同步后收到黄");
+
+  printf("\n5) 灯色越界（0x22 07）\n");
+  VisionUart_Init();
+  feed_frame(0x22, 0x07);
+  CHECK(Vision_GetFrameCount() == 0, "越界数据丢掉，不计帧");
+  feed_frame(0x22, 0x02);
+  CHECK((int)(unsigned char)Vision_GetColor() == 2, "随后正常帧照收");
 
   printf("\n6) 未知命令字 0x21\n");
   VisionUart_Init();
@@ -102,7 +86,13 @@ int main(void) {
   printf("    frames = %u\n", (unsigned)Vision_GetFrameCount());
   CHECK(Vision_GetFrameCount() == 0, "未知 CMD 静默丢掉，不计帧");
 
-  printf("\n7) 掉线判定\n");
+  printf("\n7) 路线号 0x23\n");
+  VisionUart_Init();
+  feed_frame(0x23, 0x02);
+  CHECK((int)(unsigned char)Vision_GetDigit() == 2, "路线号 2 解析正确");
+  CHECK(Vision_GetFrameCount() == 1, "路线帧也计入 frames");
+
+  printf("\n8) 掉线判定\n");
   VisionUart_Init();
   Vision_Init();
   feed_frame(0x22, 0x02);
@@ -119,7 +109,7 @@ int main(void) {
   s = Vision_Get();
   CHECK(s.alive == 0, "断 1.6s -> alive = 0");
 
-  printf("\n8) 只闪一帧红\n");
+  printf("\n9) 只闪一帧红\n");
   VisionUart_Init();
   Vision_Init();
   feed_frame(0x22, 0x01);

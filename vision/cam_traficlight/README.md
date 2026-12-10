@@ -47,9 +47,9 @@ python3 main.py
 |---|---|
 | 设备 | `/dev/ttyS1`（`ttyS0` 被 MaixVision / comm 协议占用，**别用**） |
 | 波特率 | 115200，8N1 |
-| 帧格式 | `AA 55 LEN CMD DATA CRC8`（本例共 5 字节） |
-| 命令字 | `CMD = 0x22`（红绿灯），`LEN = 0x01`（1 字节数据） |
-| 校验 | CRC8，多项式 `0x07`、初值 `0x00`，覆盖 `LEN + CMD + DATA` |
+| 帧格式 | `AA 55 CMD DATA`（固定 4 字节） |
+| 命令字 | `CMD = 0x22` 灯色、`CMD = 0x23` 路线，各带 1 字节数据 |
+| 校验 | 无（帧短，靠固件侧 250 ms 去抖兜噪声；连续两帧一致才采纳） |
 | 频率 | 2 Hz（`SEND_INTERVAL_MS = 500`）；**没灯也照发 `00`，不能停发** |
 
 | DATA | 含义 |
@@ -61,7 +61,7 @@ python3 main.py
 
 > ⚠️ **绿灯是 `0x02`、黄灯是 `0x03`** —— 这是电控 2026-12 改版后的顺序，
 > 跟老版本（黄 `0x02`、绿 `0x03`）正好相反，改代码时最容易踩。
-> 帧例：灭 `AA 55 01 22 00 EF`／红 `AA 55 01 22 01 E8`／绿 `AA 55 01 22 02 E1`／黄 `AA 55 01 22 03 E6`。
+> 帧例：灭 `AA 55 22 00`／红 `AA 55 22 01`／绿 `AA 55 22 02`／黄 `AA 55 22 03`。
 
 丢目标后先保持 300 ms 再报 `0x00`，避免单帧漏检让颜色在「红 / 灭」之间乱跳。
 
@@ -98,7 +98,7 @@ HSV 阈值在 `ColorJudge.__init__` 里（`v_highlight` / `s_min` / `h_red` / `h
 
 | 谁 | 路径 | 协议 |
 |---|---|---|
-| 本程序（红绿灯） | `/root/mine_main.py` | `AA 55 LEN CMD DATA CRC8` |
+| 本程序（红绿灯） | `/root/mine_main.py` | `AA 55 CMD DATA`（4 字节） |
 | 队里数字识别 | `/root/web_test.py` | `AA <code> 55`（旧） |
 
 用 `tools/vision_switch.sh` 切换：
@@ -125,4 +125,6 @@ mv /etc/init.d/S98timelapse /etc/init.d/S98timelapse.off    # 关掉定时拍照
 | 版本 | 模型 | 说明 |
 |---|---|---|
 | light1.5 | 333606 | 三类（红/黄/绿），并入原 `main_with_color.py` |
-| light1.6 | 333606 | 串口升级为 `AA 55 LEN CMD DATA CRC8`（CMD `0x22`），与电控 2026-12 版 `bsp_vision_uart.c` 对齐；灯色改为绿 `02`／黄 `03` |
+| light1.6 | 333606 | 串口升级为带命令字的新协议，与电控 2026-12 版 `bsp_vision_uart.c` 对齐；灯色改为绿 `02`／黄 `03` |
+| light1.7 | 333606 | 帧压缩到 `AA 55 CMD DATA` 四字节（去 LEN 和 CRC），跟固件一起改 |
+| light1.8 | 333606 | 判色算法优化：检测框缩到 12×12 小图后逐像素整数投票，判色 19.6ms → 2.4ms（不靠限帧率省电） |
