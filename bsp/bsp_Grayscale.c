@@ -10,9 +10,9 @@ static int s_turn_count = 0;
 
 static float Weight[5];
 
-static const float s_weight_circle_ls[5] = { 2.0f, 1.4f, 0.0f, -1.2f, -1.0f };
-static const float s_weight_circle[5]    = { 4.0f, 2.0f,  0.0f, -1.0f,   -1.0f };
-static const float s_weight_circle_after[5]    = { 2.5f, 1.8f,  0.0f, -1.8f,   -2.5f };
+static const float s_weight_circle_ls[5] = { 2.0f, 1.7f, 0.0f, -1.2f, -1.0f };
+static const float s_weight_circle[5]    = { 4.5f, 3.0f,  0.0f, -1.0f,   -1.0f };
+static const float s_weight_circle_after[5]    = { 2.0f, 2.0f,  0.0f, -2.0f,-2.0f };
 
 /* S1~S5 = PB2 / PB1 / PB0 / PC5 / PC4（H4.1~H4.5），下标 0 = 最右 = S1 */
 static GPIO_TypeDef * const s_port[5] =
@@ -59,7 +59,12 @@ int BSP_Gray_Choice(void) {
 }
 
 GrayCirclePattern_t BSP_Gray_CirclePattern(void) {
-    if ((Gray_Check[0] && Gray_Check[2])||(Gray_Check[3]&&Gray_Check[0])) {
+    /* 切点 = 最右探头(下标0) 一定压黑，且中间/左侧任意一路也压黑。
+     * 第三个条件 [4]&&[0] 是实测补回来的：绕圆时稳态是"0、1、4 亮、3 不亮"
+     * （圆表把车压在右侧，最左端被圆的另一侧扫到），少了这条就永远认不出切点、出不了圈。 */
+    if ((Gray_Check[0] && Gray_Check[2]) ||
+        (Gray_Check[3] && Gray_Check[0]) ||
+        (Gray_Check[4] && Gray_Check[0])) {
         return Gray_Circle_Tangent;
     }
     return Gray_Circle_None;

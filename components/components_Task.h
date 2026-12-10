@@ -67,6 +67,8 @@ typedef struct {
     uint8_t  enter_splits;     /* 进圈要连续检测到几次"分开"（本场地=2） */
     uint8_t  exit_splits;      /* 出圈要连续检测到几次"分开"（本场地=2） */
     uint8_t  exit_total_n;     /* 进圈之后再数几个切线算出口 */
+    uint16_t tan_min_gap_ms;   /* 两次"有效切线"之间的最小间隔 ms（0 = 不限制） */
+    uint16_t exit_guard_ms;    /* 出圈后多久内禁止通用直角判据 ms */
 } TaskCircleCfg_t;
 
 /**

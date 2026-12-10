@@ -106,6 +106,8 @@ static const TaskCircleCfg_t s_circle_cfg = {
     .enter_splits     = CFG_CIRCLE_ENTER_SPLITS,
     .exit_splits      = CFG_CIRCLE_EXIT_SPLITS,
     .exit_total_n     = CFG_CIRCLE_EXIT_TANGENT_N,
+    .tan_min_gap_ms   = CFG_CIRCLE_TAN_MIN_GAP_MS,
+    .exit_guard_ms    = CFG_CIRCLE_EXIT_GUARD_MS,
 };
 
 static TaskMissionCfg_t s_mission_cfg = {
@@ -134,7 +136,9 @@ void Motor_Init(void) {
         LPF_Init(&s_speed_lpf[i], CFG_SPEED_LPF_HZ, CFG_CTRL_HZ);
     }
 
-    Mecanum_Init(0.026f, 0.0575f, 0.09f);
+    /* 几何参数统一从 app_config.h 取，别再写死在这里。
+    改 app_config.h 的 CFG_WHEEL_RADIUS / CFG_HALF_WHEELBASE / CFG_HALF_TRACK 即可。 */
+    Mecanum_Init(CFG_WHEEL_RADIUS, CFG_HALF_WHEELBASE, CFG_HALF_TRACK);
     Tracking_PID_Init(CFG_Tracking_PID_KP, CFG_Tracking_PID_KI);
     Task_Init(CFG_LINE_VX, CFG_TURN_WZ, CFG_TURN_TIME_S, CFG_TURN_TIMEOUT_S);  /* 状态机参数注入 */
     Circle_Cfg_Err = (Task_CircleConfig(&s_circle_cfg) != 0) ? 1 : 0;

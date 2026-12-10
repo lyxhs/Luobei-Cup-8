@@ -50,6 +50,9 @@ static uint8_t  s_circle_splits = 0U;   /* 当前阶段已数到几次"分开" *
 static uint8_t  s_circle_tan_total = 0U;/* 全程累计切线个数（进圈+出圈，不随阶段清零） */
 static uint8_t  s_circle_tan_base = 0U; /* 进圈完成时的切线数：出口 = 在此基础上再数 N 个 */
 static uint8_t  s_after_circle = 0U;    /* 1 = 刚出圈、还没到下一个直角弯：用 After 权重表 */
+static uint8_t  s_big_err_cnt = 0U;     /* 大偏移持续拍数：够 TASK_BIG_ERR_N 就降速 */
+static float    s_tan_gap_ms = 60000.0f;/* 距上一次"有效切线"的时间 ms（初值 = 允许第一次） */
+static uint16_t s_post_circle_ms = 0U;  /* 出圈后的封锁剩余时间：期间禁止通用直角判据 */
 static float    s_circle_arm_ms = 0.0f; /* 第 1 次"分开"之后累计的毫秒数（假分开超时用） */
 static float    s_circle_ms = 0.0f;     /* 进入 RUN 之后累计的毫秒数 */
 /* 注意：原地转弯期间扫到的"分开"图案一律不计。
@@ -96,6 +99,7 @@ static void Task_CircleReset(void) {
     s_circle_splits = 0U;
     s_circle_tan_total = 0U;         /* 复位全程切线计数：进圈重新从第 1 次开始 */
     s_circle_tan_base = 0U;
+    s_tan_gap_ms = 60000.0f;         /* 复位后第一次切线不受间隔限制 */
     s_after_circle = 0U;
     s_circle_arm_ms = 0.0f;
     s_circle_ms = 0.0f;
@@ -125,6 +129,7 @@ void Task_Init(float line_vx, float turn_wz, float turn_time_s, float turn_timeo
     s_boost_done = 0U;
     s_boost_base = 0U;
     s_hold = 0U;
+    s_big_err_cnt = 0U;
 
     Tracking_PID_Reset();
     BSP_Gray_TurnCountClear();
@@ -211,15 +216,41 @@ uint16_t Task_GetPhaseMs(void) {
 
 /* 切点上升沿检测。每拍都要调（包括原地转弯期间），
  * 这样转弯结束后的第一拍不会凭空产生一个假边沿。 */
-static int Circle_TangentEdge(GrayCirclePattern_t pat) {
+static int Circle_TangentEdge(GrayCirclePattern_t pat, float dt) {
     if (!s_circle_enabled) {
         return 0;
     }
     int tan = (pat == Gray_Circle_Tangent) ? 1 : 0;
     int rise = (tan && !s_circle_prev_tan) ? 1 : 0;
     s_circle_prev_tan = tan;
-    if (rise && s_circle_tan_total < 255U) {
-        s_circle_tan_total++;      /* 全程累计：第 1/2 次进圈，第 3 次出圈 */
+
+    if (rise) {
+        /* 最小间隔成对生效：第 1↔2 次（进圈）、第 3↔4 次（出圈）之间都要 >= tan_min_gap_ms。
+         * 但"第 2 次（进圈结束）→ 第 3 次（出圈起点）"不限制：
+         * 每对里第 1 个边沿直接认，第 2 个才检查间隔。 */
+        uint8_t exit_cnt = (uint8_t)(s_circle_tan_total - s_circle_tan_base);
+        int need_gap = 0;
+
+        if (s_circle_state == CIRCLE_ARMED && s_circle_splits >= 1U) {
+            need_gap = 1;                   /* 进圈的第 2 次 */
+        } else if (s_circle_state == CIRCLE_RUN && exit_cnt >= 1U) {
+            need_gap = 1;                   /* 出圈的第 2 次 */
+        }
+
+        if (need_gap && s_tan_gap_ms < (float)s_circle_cfg.tan_min_gap_ms) {
+            rise = 0;                       /* 同一对里两次切线挨太近，这次作废 */
+        }
+
+        if (rise) {
+            s_tan_gap_ms = 0.0f;            /* 有效边沿，重新计时 */
+            if (s_circle_tan_total < 255U) {
+                s_circle_tan_total++;
+            }
+        }
+    }
+
+    if (s_tan_gap_ms < 60000.0f) {
+        s_tan_gap_ms += dt * 1000.0f;
     }
     return rise;
 }
@@ -322,17 +353,36 @@ static int Task_CirclePhaseActive(void) {
  * 只在 FINISH（隧道段）开放。 */
 static int Task_TurnLogicEnabled(void) {
     if (s_mission_enabled) {
+        /* 刚出圈的一小段时间内不判直角弯：
+         * CIRCLE_DONE 同拍就把阶段切到 FINISH，出口的切线/拐角图案会被立刻当成 90° 转掉。 */
+        if (s_post_circle_ms > 0U) {
+            return 0;
+        }
         return (s_phase == TASK_PHASE_FINISH);
     }
     return !Task_Circle_SuppressTurn();
 }
 
-/* 转弯前保持直行的拍数（10ms/拍），V2.2 原值 45。
- * 60 拍 ≈ 600ms，0.17m/s 下先直行约 10.2cm 再转；
- * 若出现"转多了 / 冲过路口"，把这个值降到 15~20 试。 */
-#define TASK_TURN_DELAY_N   60
+/* 灰度偏移 → 角速度的最后一级增益：
+ *   wz = Tracking_PID_Calc(0, weight, dt) × TASK_TRACK_GAIN
+ * 6.3 偏猛：偏出一格内侧轮就反转（变成原地转）；2.2 实测带不动循迹；取 5.8。 */
+#define TASK_TRACK_GAIN     5.8f
 
-static void Task_StartTurnEx(int left, float wz, float time_s) {
+/* 大偏移降速：|weight| 超过阈值时把前进速度降到 line_vx × 比例。
+ * 物理依据：内侧轮速度 = vx − k·ω，偏移大时 k·ω 会吃掉 vx；
+ * 降速让车走一条"更紧但走得出来"的弧，而不是原地搓。
+ * 用"连续 N 拍"判定 + 逐拍衰减做滞回，避免在阈值附近来回切。 */
+#define TASK_BIG_ERR_W         2.0f   /* |weight| 超过这个算大偏移（最外侧探头压线） */
+#define TASK_BIG_ERR_N         5U     /* 连续几拍才进入降速 */
+#define TASK_BIG_ERR_VX_RATIO  0.5f   /* 降速到 line_vx × 这个比例 */
+
+/* 转弯前保持直行的拍数（10ms/拍），V2.2 原值 45。
+ * 默认 60 拍 ≈ 600ms，0.17m/s 下先直行约 10.2cm 再转；所有转弯都用这个。
+ * 只有 3 号路"进圆之前那个交汇点"的转向单独用 75 拍（≈750ms / 12.75cm）。 */
+#define TASK_TURN_DELAY_N          60
+#define TASK_TURN_DELAY_N_ROUTE3   75
+
+static void Task_StartTurnEx(int left, float wz, float time_s, int delay_n) {
     float margin = s_turn_to_def - s_turn_time_def;   /* 默认余量，通常 0.5s */
 
     s_turn_wz   = (wz > 0.0f)     ? wz     : s_turn_wz_def;
@@ -345,7 +395,8 @@ static void Task_StartTurnEx(int left, float wz, float time_s) {
 
     s_turn_confirm = 0U;
     s_turn_arm = 0U;
-    s_turn_delay_time = TASK_TURN_DELAY_N;
+    /* delay_n > 0 时用调用方给的值，否则用默认 60 拍 */
+    s_turn_delay_time = (delay_n > 0) ? delay_n : TASK_TURN_DELAY_N;
     s_turn_timer = 0.0f;
     s_after_circle = 0U;      /* 出圈后已经走到下一个直角弯：After 表可以退场了 */
     Tracking_PID_Reset();
@@ -353,7 +404,7 @@ static void Task_StartTurnEx(int left, float wz, float time_s) {
 }
 
 static void Task_StartTurn(int left) {
-    Task_StartTurnEx(left, 0.0f, 0.0f);
+    Task_StartTurnEx(left, 0.0f, 0.0f, 0);
 }
 
 /* 阶段机推进一拍：只在 LINE_FOLLOW 时调用 */
@@ -366,6 +417,12 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
 
     if (s_phase_ms < 60000U) {
         s_phase_ms = (uint16_t)(s_phase_ms + (uint16_t)(dt * 1000.0f));
+    }
+
+    /* 出圈后直角判据封锁倒计时 */
+    if (s_post_circle_ms > 0U) {
+        uint16_t step = (uint16_t)(dt * 1000.0f);
+        s_post_circle_ms = (s_post_circle_ms > step) ? (uint16_t)(s_post_circle_ms - step) : 0U;
     }
 
     mgray = Task_MirrorGray(gray);   /* 蓝方把左右图案对调 */
@@ -414,7 +471,7 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
             }
             if (s_phase_cnt >= s_mission_cfg.confirm_n) {
                 s_phase_cnt = 0U;
-                Task_StartTurnEx(0, 0.3f, 1.0f);   /* 0 = 右转，1.1 rad/s × 1.1 s ≈ 69° */
+                Task_StartTurnEx(0, 0.3f, 1.0f, 0);   /* 0 = 右转，默认 60 拍延时 */
                 s_phase = TASK_PHASE_CIRCLE;
                 s_phase_ms = 0U;
                 s_light_armed = 1U;
@@ -428,7 +485,8 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
             }
             if (s_phase_cnt >= s_mission_cfg.confirm_n) {
                 s_phase_cnt = 0U;
-                Task_StartTurnEx(Task_MirrorLeft(0), 0.3f, 1.0f);
+                /* 3 号路"进圆之前的交汇点"这一次转向用 90 拍延时 */
+                Task_StartTurnEx(1, 1.35f, 1.1f, TASK_TURN_DELAY_N_ROUTE3);
                 s_phase = TASK_PHASE_CIRCLE;
                 s_phase_ms = 0U;
                 s_light_armed = 1U;
@@ -453,7 +511,7 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
         }
         if (s_phase_cnt >= s_mission_cfg.confirm_n) {
             s_phase_cnt = 0U;
-            Task_StartTurnEx(Task_MirrorLeft(1), 0.45f, 1.1f);
+            Task_StartTurnEx(Task_MirrorLeft(1), 0.45f, 1.1f, 0);
             s_phase = TASK_PHASE_CIRCLE;
             s_phase_ms = 0U;
             s_light_armed = 1U;
@@ -468,6 +526,7 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
             /* 刚出圈：出口那个拐角图案会被 FINISH 的通用直角判据抢转，
              * 先封锁一段时间再放开。 */
             s_after_circle = 1U;   /* 出圈后先按 After 表跟，别被切点往右带 */
+            s_post_circle_ms = s_circle_cfg.exit_guard_ms;   /* 出圈后短暂禁止直角判据 */
             /* 记下出圈时的转弯计数，FINISH 里等它涨一次（= 又转完一个弯）再提速 */
             s_boost_base = (uint16_t)BSP_Gray_TurnCountGet();
             s_boost_done = 0U;
@@ -526,7 +585,7 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
     /* 边沿检测每拍都做（转弯期间也做），目的是让 prev 始终跟得上实际图案，
      * 这样转弯结束后不会凭空产生假边沿。
      * 但"计数"只在循迹时做 —— 原地旋转期间扫到的图案不算前进碰到分开点。 */
-    tangent_edge = Circle_TangentEdge(circle_pattern);
+    tangent_edge = Circle_TangentEdge(circle_pattern, dt);
 
     if (s_state == TASK_LINE_FOLLOW) {
         if (Task_CirclePhaseActive()) {
@@ -544,7 +603,24 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
         }
 
         out.vx = s_line_vx;
-        out.wz = Tracking_PID_Calc(0, gray_weight, dt)*6.3f;
+        out.wz = Tracking_PID_Calc(0, gray_weight, dt) * TASK_TRACK_GAIN;
+
+        /* 大偏移降速：偏移大到最外侧探头压线时，前进速度降到一半，
+         * 让车走"更紧但走得出来"的弧，而不是内侧轮反转、原地搓。
+         * 进入要连续 N 拍，退出时逐拍衰减，避免阈值附近来回切。 */
+        {
+            float aw = (gray_weight >= 0.0f) ? gray_weight : -gray_weight;
+
+            if (aw > TASK_BIG_ERR_W) {
+                if (s_big_err_cnt < 20U) { s_big_err_cnt++; }
+            } else if (s_big_err_cnt > 0U) {
+                s_big_err_cnt--;
+            }
+
+            if (s_big_err_cnt >= TASK_BIG_ERR_N) {
+                out.vx = s_line_vx * TASK_BIG_ERR_VX_RATIO;
+            }
+        }
 
         /* 选路/沿路/圆阶段由阶段机自己管转向，通用直角判断关闭 */
         if (!Task_TurnLogicEnabled()) {
@@ -555,11 +631,15 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
         }
 
         if (s_turn_arm == 0U) {
-            if (gray == TaskGray_Straight) {
-                if (s_arm_count < 10U) {
+            /* 武装条件：必须是"线压在中间探头"的直线。
+             * 只看 gray == Straight 不够——丢线、切线图案 {0,1,4} 也都被
+             * BSP_Gray_Choice 归成 Straight，出圈时会在切线上白武装，
+             * 紧接着被单侧图案当成直角弯转掉。加一条 Gray_Check[2] 就排除了这些。 */
+            if (gray == TaskGray_Straight && Gray_Check[2]) {
+                if (s_arm_count < 5U) {
                     s_arm_count++;
                 }
-                if (s_arm_count >= 10U) {
+                if (s_arm_count >= 5U) {
                     s_turn_arm = 1U;
                     s_arm_count = 0U;
                 }
@@ -576,7 +656,7 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
             s_turn_confirm = 0U;
         }
 
-        if (s_turn_arm != 0U && s_turn_confirm >= 4U) {
+        if (s_turn_arm != 0U && s_turn_confirm >= 3U) {
             /* 线往哪边拐就往哪边转，这是车身坐标，不做红蓝镜像 */
             Task_StartTurn(gray == TaskGray_TurnLeft);
         }
@@ -628,8 +708,10 @@ GrayWeightMode_t Task_GetWeightMode(void) {
         return Gray_WeightMode_Circle;
     }
     if (s_circle_state == CIRCLE_RUN) {
-        /* 已经数到出口那一次切线：切回软表，出圈这段别猛拉 */
-        if ((uint8_t)(s_circle_tan_total - s_circle_tan_base) >= s_circle_cfg.exit_total_n) {
+        /* 已经数到第一次出圈切线（全程第 3 次）：切回软表，出圈这段别猛拉。
+         * 注意这里用 1，不是 exit_total_n：出圈要数到第 2 次（第 4 次），
+         * 中间这 500ms 就是软表区间。 */
+        if ((uint8_t)(s_circle_tan_total - s_circle_tan_base) >= 1U) {
             return Gray_WeightMode_CircleLS;
         }
         return Gray_WeightMode_Circle;

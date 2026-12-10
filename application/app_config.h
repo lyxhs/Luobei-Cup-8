@@ -15,10 +15,12 @@
 #define CFG_CTRL_MS              (1000U / (uint32_t)CFG_CTRL_HZ)   /* 一拍多少毫秒 */
 
 /* ==================== 2. 底盘几何 ==================== */
-/* 注：这三项是给底盘运动学模块用的，队友参数面板若也有这三项，以他的为准 */
+/* 实车实测值（2026-12 新底板），Must 与 Motion.c 的 Mecanum_Init() 保持一致。
+ * 以前这两项写的是旧底板的 0.115 / 0.170，而且从未被引用过（Mecanum_Init 里写死），
+ * 现在已改为引用本宏，改这里就是改运动学。 */
 #define CFG_WHEEL_RADIUS         0.026f   /* 车轮半径 m，决定转速换算成车速 */
-#define CFG_HALF_WHEELBASE       0.115f   /* 前后轮中心距的一半 m */
-#define CFG_HALF_TRACK           0.170f   /* 左右轮中心距的一半 m（麦轮装成 O 型填负值） */
+#define CFG_HALF_WHEELBASE       0.0575f  /* 前后轮中心距的一半 m */
+#define CFG_HALF_TRACK           0.090f   /* 左右轮中心距的一半 m */
 
 /* ==================== 3. 限速 ==================== */
 #define CFG_MAX_LINEAR_MPS       0.10f    /* 整车最大平移速度 m/s */
@@ -89,9 +91,16 @@
  * 进圈用掉 2 次"分开"，所以 1 相当于全程第 3 次。
  * 不直接比"全程第 3 次"是因为绕圆时 S1 常常一直黑、图案不再产生上升沿，
  * 第 3 个边沿可能永远不来；按"进圈后的增量"数才稳。 */
-#define CFG_CIRCLE_EXIT_TANGENT_N 1
+/* 出圈要"进圈后再数 2 个切线"（全程第 3、4 次）。 */
+#define CFG_CIRCLE_EXIT_TANGENT_N 2
+/* 同一对切线之间的最小间隔 ms：第 1↔2 次（进圈）和第 3↔4 次（出圈）都要满足，
+ * 但第 2→3 次（进圈结束→出圈起点）不限制。 */
+#define CFG_CIRCLE_TAN_MIN_GAP_MS 500
+/* 出圈后多久内禁止通用直角判据。CIRCLE_DONE 同拍阶段就切到 FINISH，
+ * 出口的切线/拐角图案会被立刻当成 90° 转掉；封锁 80ms 让车先走过去。 */
+#define CFG_CIRCLE_EXIT_GUARD_MS  80
 #define CFG_CIRCLE_MIN_LOOP_MS    800    /* 出口两次"分开"之间至少隔多久 ms */
-#define CFG_CIRCLE_MAX_LOOP_MS    10000  /* 一直没出圈时的兜底，避免卡在绕圈 */
+#define CFG_CIRCLE_MAX_LOOP_MS    16000  /* 一直没出圈时的兜底，避免卡在绕圈 */
 /* 第1次"分开"后多久没等到第2次，判假分开并恢复。
  * 注意：这个窗口必须能覆盖"交汇点误判的那一次"到"真正第二个切点"之间的时间，
  * 否第二次切点到来时 splits 已经被清零，永远凑不满 enter_splits=2。
@@ -102,10 +111,11 @@
 /* ==================== 10. 路线选择（任务阶段机）==================== */
 /* 路线号 1=左边通道 2=中间直行 3=右边通道（红方；蓝方整体镜像） */
 #define CFG_ROUTE_CONFIRM_N  3    /* 标记确认拍数（10ms/拍），防压线抖动误判 */
-#define CFG_ROUTE_DEFAULT    1    /* 当前固定走 1 号路（1左 2直 3右，红方视角） */
+#define CFG_ROUTE_DEFAULT    3    /* 当前固定走 3 号路（1左 2直 3右，红方视角） */
 #define CFG_ROUTE_WAIT_MS    3000 /* 发车后最多等号码牌多久，超时按回退路线走 */
 #define CFG_ROUTE_RUN_GUARD_MS 5000 /* 选路（拐上横线）之后多久内禁止判交汇点，0=不封锁 */
-#define CFG_FINISH_VX        0.4f /* 出圈再转完直角弯后巡航的速度 m/s，0=不提速 */
+#define CFG_FINISH_VX        0.2f /* 出圈再转完直角弯后巡航的速度 m/s，0=不提速
+                                     * 原 0.4，按"减小 1/3"改为 0.4×2/3 = 0.267 */
 
 /* ==================== 11. 遥控（LoRa，bsp_rc_link）==================== */
 #define CFG_RC_STICK_MAX         1000     /* 摇杆满杆的原始读数 */
