@@ -80,9 +80,9 @@ int main(void) {
   feed_frame(0x22, 0x02);
   CHECK((int)(unsigned char)Vision_GetColor() == 2, "随后正常帧照收");
 
-  printf("\n6) 未知命令字 0x21\n");
+  printf("\n6) 未知命令字 0x30\n");
   VisionUart_Init();
-  feed_frame(0x21, 0x01);
+  feed_frame(0x30, 0x01);
   printf("    frames = %u\n", (unsigned)Vision_GetFrameCount());
   CHECK(Vision_GetFrameCount() == 0, "未知 CMD 静默丢掉，不计帧");
 
@@ -92,7 +92,28 @@ int main(void) {
   CHECK((int)(unsigned char)Vision_GetDigit() == 2, "路线号 2 解析正确");
   CHECK(Vision_GetFrameCount() == 1, "路线帧也计入 frames");
 
-  printf("\n8) 掉线判定\n");
+  printf("\n8) 心跳帧 0x21\n");
+  VisionUart_Init();
+  Vision_Init();
+  feed_frame(0x21, 0x11);
+  CHECK(Vision_GetFrameCount() == 1, "心跳计入 frames");
+  CHECK(Vision_GetHeartbeat() == 0x11, "心跳序号被记住");
+  CHECK((int)(unsigned char)Vision_GetColor() == 0xFF, "心跳不动灯色");
+  CHECK((int)(unsigned char)Vision_GetDigit() == 0, "心跳不动路线");
+
+  // 只发心跳、一帧灯色都不发，主控也必须认为视觉活着
+  VisionUart_Init();
+  Vision_Init();
+  for (int i = 0; i < 4; i++) {
+    feed_frame(0x21, (uint8_t)i);
+    pump(20);                     // 每 200ms 一跳
+  }
+  {
+    VisionState_t hb = Vision_Get();
+    CHECK(hb.alive == 1, "只发心跳也让 alive = 1");
+  }
+
+  printf("\n9) 掉线判定\n");
   VisionUart_Init();
   Vision_Init();
   feed_frame(0x22, 0x02);
@@ -109,7 +130,7 @@ int main(void) {
   s = Vision_Get();
   CHECK(s.alive == 0, "断 1.6s -> alive = 0");
 
-  printf("\n9) 只闪一帧红\n");
+  printf("\n10) 只闪一帧红\n");
   VisionUart_Init();
   Vision_Init();
   feed_frame(0x22, 0x01);

@@ -10,6 +10,7 @@
 
 extern UART_HandleTypeDef huart4;
 
+#define VIS_CMD_HEARTBEAT 0x21U /* 心跳：1 字节序号，只为证明视觉程序还活着 */
 #define VIS_CMD_LIGHT  0x22U   /* 红绿灯：1 字节 0无 1红 2绿 3黄 */
 #define VIS_CMD_ROUTE  0x23U   /* 号码牌路线：1 字节 1~9 */
 
@@ -19,6 +20,7 @@ static uint8_t s_cmd = 0;              /* 本帧命令字 */
 
 static volatile uint8_t  s_color = 0xFF;   /* 最新红绿灯 */
 static volatile uint8_t  s_digit = 0;      /* 最新路线号 */
+static volatile uint8_t  s_hb_seq = 0;     /* 最近一次心跳序号（只做观测） */
 static volatile uint32_t s_frames = 0;     /* 累计有效帧数 */
 static volatile uint32_t s_last_tick = 0;  /* 最近一帧时刻 */
 
@@ -34,6 +36,10 @@ static void Vision_Dispatch(uint8_t cmd, uint8_t data) {
       return;
     }
     s_digit = data;
+  } else if (cmd == VIS_CMD_HEARTBEAT) {
+    /* 心跳只证明"视觉还在跑"，不动颜色和路线。
+       收到它也算一帧，Vision_GetFrameCount 才涨，Vision_Get().alive 才为 1 */
+    s_hb_seq = data;
   } else {
     return;   /* 不认识的命令字，不计入帧数 */
   }
@@ -49,6 +55,7 @@ void VisionUart_Init(void) {
   s_cmd = 0;
   s_color = 0xFF;
   s_digit = 0;
+  s_hb_seq = 0;
   s_frames = 0;
   s_last_tick = 0;
 
@@ -101,6 +108,10 @@ int Vision_GetColor(void) {
 
 int Vision_GetDigit(void) {
   return s_digit;
+}
+
+uint8_t Vision_GetHeartbeat(void) {
+  return s_hb_seq;
 }
 
 uint32_t Vision_GetFrameCount(void) {
