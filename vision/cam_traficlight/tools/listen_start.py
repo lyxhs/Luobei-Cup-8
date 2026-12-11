@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""listen_start.py — 守候电控的 start 帧，收到就把红绿灯程序拉起来。
+
+背景
+----
+相机上先后要跑两个程序：
+
+  1) 号码牌识别（web_test.py）—— 开机就跑，一直跑到电控说"准备发车"
+  2) 红绿灯识别（main.py）    —— 只在电控发出 start 帧之后才需要
+
+两个程序都要独占相机（MaixCAM 同一时刻只允许一个进程开 camera），
+所以只能"停一个、再起一个"，不能同时存在。
+
+为什么单独一个脚本，不写进 main.py
+-----------------------------------
+main.py 是红绿灯程序本身，它得先被启动，里面的代码才会执行。
+而这里要做的事是"它还没启动的时候，等信号把它拉起来"——
+这件事发生在 main.py 之外，所以只能独立成一个守护脚本。
+
+为什么串口读放在这个脚本里
+--------------------------
+相机只有一路 /dev/ttyS1，同一时刻只能有一个进程 read，否则字节会被抢走。
+号码牌程序（web_test.py）只写不读，main.py 也只写不读，
+所以这里独占读端是安全的；它俩写出去的帧不受影响。
+
+帧格式（与电控 bsp/bsp_vision_uart.c 一致）
+------------------------------------------
+    AA 55 | LEN | CMD | DATA... | CRC8
+    CRC8：多项式 0x07、初值 0x00，只算 LEN + CMD + DATA（不含帧头）
+    start 帧固定为：AA 55 01 21 01 D7
+
+用法
+----
+    python3 listen_start.py              # 常驻（开机由 init 脚本拉起）
+    python3 listen_start.py --dry-run    # 只打印收到的帧，不切换程序
+    python3 listen_start.py --once       # 切过去后就退出，不负责重启
+    python3 listen_start.py --simulate   # 不碰硬件，喂几帧验证解析逻辑
+
+环境变量（一般不用改）
+----------------------
+    UART_DEV       默认 /dev/ttyS1
+    UART_BAUD      默认 115200
+    DIGIT_PATTERN  号码牌程序的进程特征，默认 web_test.py
+    MAIN_SCRIPT    红绿灯程序路径，默认 /root/mine_main.py
+    MAIN_PATTERN   红绿灯程序的进程特征，默认 mine_main.py
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+
+# ---------------------------------------------------------------- 配置
+
+UART_DEV = os.environ.get("UART_DEV", "/dev/ttyS1")
+UART_BAUD = int(os.environ.get("UART_BAUD", "115200"))
+
+DIGIT_PATTERN = os.environ.get("DIGIT_PATTERN", "web_test.py")
+MAIN_SCRIPT = os.environ.get("MAIN_SCRIPT", "/root/mine_main.py")
+MAIN_PATTERN = os.environ.get("MAIN_PATTERN", "mine_main.py")
+
+TRIGGER_CMD = 0x21        # 板子 -> 视觉：开始识别
+TRIGGER_DATA = 0x01       # DATA=0x01 表示"开始"
+
+NEED_FRAMES = 2           # 连续几帧才认（电控 200ms 一帧，两帧约 400ms）
+FRAME_WINDOW_MS = 1500    # 两帧之间超过这个时间就重新计数
+CAMERA_RELEASE_MS = 1200  # 杀掉旧程序后，等它把相机和 VI 缓冲释放掉
+MAX_RESTART = 5           # main.py 崩了最多重起几次
+RESTART_DELAY = 2.0       # 每次重起的间隔
+
+
+# ---------------------------------------------------------------- 工具
+
+def now_str():
+    return time.strftime("%H:%M:%S")
+
+
+def log(msg):
+    print("[{}] {}".format(now_str(), msg), flush=True)
+
+
+def crc8(body):
+    """CRC8：多项式 0x07、初值 0x00。与固件视同一份算法。"""
+    crc = 0
+    for b in body:
+        crc ^= b & 0xFF
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x07) & 0xFF if (crc & 0x80) else (crc << 1) & 0xFF
+    return crc
+
+
+def proc_running(pattern):
+    """按命令行特征找进程，避开 pgrep 依赖（busybox 的 pgrep 有时没有）。"""
+    try:
+        out = subprocess.check_output(["ps"], stderr=subprocess.DEVNULL)
+    except Exception:
+        return False
+    for line in out.decode("utf-8", "ignore").splitlines():
+        if pattern in line and "grep" not in line and "listen_start" not in line:
+            return True
+    return False
+
+
+def setup_raw(fd):
+    """把串口设成 raw 模式。
+
+    这一步不能省：串口设备默认是"终端规范模式"（canonical），
+    内核会按行缓冲、还会做 CR/LF 转换、吃掉 0x03/0x11/0x13 这类控制字节。
+    我们的帧是二进制、没有换行，不设 raw 的话根本等不到数据。
+    """
+    try:
+        import termios
+        import tty
+        attrs = termios.tcgetattr(fd)
+        # 关掉：ICRNL（CR->LF）、IXON/IXOFF（软件流控）、ECHO、ICANON（行缓冲）
+        attrs[0] &= ~(termios.ICRNL | termios.IXON | termios.IXOFF | termios.INLCR)
+        attrs[1] &= ~termios.OPOST
+        attrs[3] &= ~(termios.ICANON | termios.ECHO | termios.ECHOE | termios.ISIG)
+        attrs[6][termios.VMIN] = 0
+        attrs[6][termios.VTIME] = 0
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
+        return True
+    except Exception as exc:      # 没有 termios 也不致命，只是可能收不到
+        log("设置 raw 模式失败（{}），继续".format(exc))
+        return False
+
+
+# ---------------------------------------------------------------- 帧解析
+
+class FrameParser:
+    """逐字节状态机：从串口流里切出 AA 55 LEN CMD DATA CRC8。
+
+    串口是字节流，一帧可能被拆成几次 read 才到齐，也可能一次到好几帧，
+    所以必须自己攒缓冲，不能假设 read() 一次就是一帧。
+    """
+
+    MAX_DATA = 8      # 和固件 VIS_MAX_DATA 保持一致，超了当非法帧
+
+    def __init__(self):
+        self.buf = bytearray()
+
+    def feed(self, chunk):
+        """喂一段字节，返回这次能解析出来的所有帧 [(cmd, data, crc_ok), ...]。"""
+        self.buf += chunk
+        frames = []
+        while True:
+            f = self._pop()
+            if f is None:
+                break
+            frames.append(f)
+        return frames
+
+    def _pop(self):
+        b = self.buf
+        # 1) 对齐到帧头：丢掉不是 AA 55 开头的字节
+        while len(b) >= 2 and not (b[0] == 0xAA and b[1] == 0x55):
+            del b[0]
+        if len(b) < 4:
+            return None
+        # 2) LEN 越界直接丢一个字节，重新找帧头
+        ln = b[2]
+        if ln > self.MAX_DATA:
+            del b[0]
+            return None
+        # 帧布局：AA 55 | LEN | CMD | DATA(ln 个) | CRC
+        total = 2 + 1 + 1 + ln + 1
+        if len(b) < total:
+            return None                 # 还没收齐
+        body = bytes(b[2:4 + ln])       # LEN + CMD + DATA
+        crc = b[4 + ln]
+        cmd = b[3]
+        data = bytes(b[4:4 + ln])
+        ok = (crc8(body) == crc)
+        del b[:total]
+        return (cmd, data, ok)
+
+
+# ---------------------------------------------------------------- 动作
+
+def stop_digit(dry):
+    """停掉号码牌程序，把相机让出来。"""
+    if not proc_running(DIGIT_PATTERN):
+        log("号码牌程序没在跑，跳过停止")
+        return True
+
+    log("停止号码牌程序（{}）".format(DIGIT_PATTERN))
+    if dry:
+        return True
+
+    subprocess.call(["pkill", "-f", DIGIT_PATTERN])
+    # 等它自己退出。不要用 -9：-9 会让它来不及释放相机，下一次启动照样崩
+    for _ in range(100):                # 最多 10 秒
+        if not proc_running(DIGIT_PATTERN):
+            log("号码牌程序已退出")
+            time.sleep(CAMERA_RELEASE_MS / 1000.0)
+            return True
+        time.sleep(0.1)
+    log("警告：号码牌程序 10 秒还没退出，继续尝试启动红绿灯")
+    return False
+
+
+def start_main(dry):
+    """后台起红绿灯程序，日志追加到 /tmp/mine.log。"""
+    if proc_running(MAIN_PATTERN):
+        log("红绿灯程序已经在跑，不重复启动")
+        return True
+    if not os.path.exists(MAIN_SCRIPT):
+        log("启动失败：找不到 {}".format(MAIN_SCRIPT))
+        return False
+
+    cmd = "nohup python3 -u {} >> /tmp/mine.log 2>&1 &".format(MAIN_SCRIPT)
+    log("启动红绿灯程序：{}".format(MAIN_SCRIPT))
+    if dry:
+        return True
+
+    subprocess.Popen(["sh", "-c", cmd])
+    time.sleep(2.0)                     # 给模型加载留点时间
+    if proc_running(MAIN_PATTERN):
+        log("红绿灯程序已启动")
+        return True
+    log("启动失败：进程没起来，看 /tmp/mine.log")
+    return False
+
+
+def monitor_main(dry):
+    """切过去之后负责看门：崩了重起，最多 MAX_RESTART 次。"""
+    restarts = 0
+    while True:
+        time.sleep(2.0)
+        if proc_running(MAIN_PATTERN):
+            continue
+        restarts += 1
+        if restarts > MAX_RESTART:
+            log("红绿灯程序连挂 {} 次，放弃".format(MAX_RESTART))
+            return
+        log("红绿灯程序不在了，第 {} 次重起".format(restarts))
+        if not dry:
+            start_main(dry)
+        time.sleep(RESTART_DELAY)
+
+
+# ---------------------------------------------------------------- 主流程
+
+def switch_to_main(dry):
+    ok = stop_digit(dry)
+    if not ok and not dry:
+        log("旧程序没停干净，仍然尝试启动（大概率会因相机占用失败）")
+    return start_main(dry)
+
+
+def run_real(args):
+    """真机常驻：开串口、等 start 帧、切换。"""
+    parser = FrameParser()
+    hits = 0
+    last_hit_ms = 0
+    switched = False
+
+    log("等待串口 {} ...".format(UART_DEV))
+    fd = -1
+    while fd < 0:
+        try:
+            fd = os.open(UART_DEV, os.O_RDONLY | os.O_NONBLOCK)
+            setup_raw(fd)
+            log("串口已打开：{}".format(UART_DEV))
+        except Exception as exc:
+            log("打开失败（{}），2 秒后重试".format(exc))
+            time.sleep(2.0)
+
+    log("守候 start 帧：AA 55 01 21 01 D7")
+    while True:
+        try:
+            data = os.read(fd, 64)
+        except BlockingIOError:
+            data = b""
+        except OSError as exc:
+            log("读串口出错：{}，重开".format(exc))
+            try:
+                os.close(fd)
+            except Exception:
+                pass
+            time.sleep(1.0)
+            try:
+                fd = os.open(UART_DEV, os.O_RDONLY | os.O_NONBLOCK)
+            except Exception:
+                time.sleep(1.0)
+            continue
+
+        if not data:
+            time.sleep(0.02)
+            continue
+
+        for cmd, payload, ok in parser.feed(data):
+            if not ok:
+                continue
+            if cmd == TRIGGER_CMD and len(payload) >= 1 and payload[0] == TRIGGER_DATA:
+                now_ms = int(time.time() * 1000)
+                if now_ms - last_hit_ms > FRAME_WINDOW_MS:
+                    hits = 0
+                hits += 1
+                last_hit_ms = now_ms
+                log("收到 start 帧（第 {} 次）".format(hits))
+                if hits >= NEED_FRAMES and not switched:
+                    switched = True
+                    log("连续 {} 帧确认，开始切换".format(hits))
+                    switch_to_main(args.dry_run)
+                    if args.once:
+                        log("--once：切换完成，退出")
+                        return
+                    monitor_main(args.dry_run)
+
+
+def run_simulate():
+    """离线自测：不碰硬件，喂几种帧看解析对不对。"""
+    p = FrameParser()
+
+    def make(cmd, data):
+        body = bytes([len(data), cmd]) + bytes(data)
+        return b"\xAA\x55" + body + bytes([crc8(body)])
+
+    cases = [
+        ("正确的 start 帧", make(0x21, [0x01])),
+        ("start 帧但 DATA=0", make(0x21, [0x00])),
+        ("灯色帧 0x22", make(0x22, [0x02])),
+        ("CRC 错的 start 帧", b"\xAA\x55\x01\x21\x01\x00"),
+        ("前面有垃圾字节", b"\x00\xFF" + make(0x21, [0x01])),
+        ("被拆成两半", make(0x21, [0x01])[:3]),
+    ]
+    for name, raw in cases:
+        got = p.feed(raw)
+        print("{:24s} {} -> {}".format(name, raw.hex(" ").upper(), got))
+
+    # 拆成两半的再补一次
+    got = p.feed(make(0x21, [0x01])[3:])
+    print("{:24s} 补全后半帧 -> {}".format("", got))
+
+
+def main():
+    ap = argparse.ArgumentParser(description="等电控 start 帧，收到就启动红绿灯程序")
+    ap.add_argument("--dry-run", action="store_true", help="只打印，不真的杀进程/起程序")
+    ap.add_argument("--once", action="store_true", help="切换完成后退出，不做看门")
+    ap.add_argument("--simulate", action="store_true", help="离线自测帧解析，不碰硬件")
+    args = ap.parse_args()
+
+    if args.simulate:
+        run_simulate()
+        return
+
+    try:
+        run_real(args)
+    except KeyboardInterrupt:
+        log("收到 Ctrl-C，退出")
+
+
+if __name__ == "__main__":
+    main()
