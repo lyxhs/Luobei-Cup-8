@@ -30,7 +30,8 @@ wait_gone() {
         sleep 1
         i=$((i + 1))
     done
-    echo "  等了 12 秒还没退干净，别用 kill -9，会把相机 VI 弄死"
+    echo "  等了 12 秒还没退干净：多半是卡在相机驱动里（D 状态），kill -9 也没用"
+    echo "  处理办法：把相机 USB 拔掉 5 秒再插回（或断电），然后重新跑本脚本"
     return 1
 }
 
@@ -49,19 +50,64 @@ do_stop() {
     return 0
 }
 
+# 相机刚上电或上一个进程刚退时，camera.Camera() 有概率抢不到 VI，
+# 报 vi_sdk_enable_chn NG 然后 SIGSEGV。这种崩是概率性的，重起一次就好，
+# 所以这里自动重试，最多 3 次。
+start_with_retry() {
+    prog=$1
+    log=$2
+    marker=$3
+    tries=1
+    while [ $tries -le 3 ]; do
+        cd /root && nohup python3 -u "$prog" > "$log" 2>&1 &
+        pid=$!
+        i=0
+        ok=0
+        while [ $i -lt 24 ]; do            # 最多等 12 秒
+            sleep 0.5
+            if grep -q "$marker" "$log" 2>/dev/null; then
+                ok=1
+                break
+            fi
+            kill -0 "$pid" 2>/dev/null || break
+            i=$((i + 1))
+        done
+        if [ $ok -eq 1 ]; then
+            echo "  起来了（第 $tries 次，pid $pid）"
+            return 0
+        fi
+        if kill -0 "$pid" 2>/dev/null; then
+            echo "  第 $tries 次卡住了（相机没初始化完），杀掉重试"
+            kill "$pid" 2>/dev/null
+            sleep 3
+            if kill -0 "$pid" 2>/dev/null; then
+                echo "  进程杀不掉：卡在相机驱动里了（D 状态），只能断电重插"
+                return 1
+            fi
+        else
+            echo "  第 $tries 次启动崩了：相机 VI 没抢到"
+            grep -a -e "vi_sdk_enable_chn" -e "SIGSEGV" "$log" 2>/dev/null | head -2
+            sleep 3
+        fi
+        tries=$((tries + 1))
+    done
+    echo "  连试 3 次都没起来，看 $log"
+    return 1
+}
+
 case "$1" in
 mine)
     do_stop || exit 1
     echo "起 mine: $MINE"
-    cd /root && nohup python3 -u "$MINE" > /tmp/mine.log 2>&1 &
-    sleep 8
+    start_with_retry "$MINE" /tmp/mine.log "已打开"
+    echo "--- /tmp/mine.log ---"
     tail -12 /tmp/mine.log 2>/dev/null || echo "  没有日志，可能没起来"
     ;;
 web)
     do_stop || exit 1
     echo "起 web: $WEB"
-    cd /root && nohup python3 -u "$WEB" > /tmp/web.log 2>&1 &
-    sleep 8
+    start_with_retry "$WEB" /tmp/web.log "listening on uart"
+    echo "--- /tmp/web.log ---"
     tail -12 /tmp/web.log 2>/dev/null || echo "  没有日志，可能没起来"
     ;;
 stop)
