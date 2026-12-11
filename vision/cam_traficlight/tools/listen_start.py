@@ -48,6 +48,7 @@ main.py 是红绿灯程序本身，它得先被启动，里面的代码才会执
 
 import argparse
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -91,16 +92,44 @@ def crc8(body):
     return crc
 
 
-def proc_running(pattern):
-    """按命令行特征找进程，避开 pgrep 依赖（busybox 的 pgrep 有时没有）。"""
+def proc_cmdline(pid):
+    """读 /proc/<pid>/cmdline 拿到完整命令行（比 ps 可靠，ps 会截断）。"""
     try:
-        out = subprocess.check_output(["ps"], stderr=subprocess.DEVNULL)
+        with open("/proc/{}/cmdline".format(pid), "rb") as f:
+            raw = f.read()
     except Exception:
-        return False
-    for line in out.decode("utf-8", "ignore").splitlines():
-        if pattern in line and "grep" not in line and "listen_start" not in line:
-            return True
-    return False
+        return ""
+    return raw.replace(b"\x00", b" ").decode("utf-8", "ignore").strip()
+
+
+def find_pids(pattern):
+    """按命令行子串找进程号，跳过自己和守候脚本本身。
+
+    设备上 busybox 既没有 pkill 也没有 pgrep，所以直接扫 /proc，
+    找到之后用 os.kill 发信号，不依赖任何外部命令。
+    """
+    me = os.getpid()
+    found = []
+    try:
+        entries = os.listdir("/proc")
+    except Exception:
+        return found
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        pid = int(entry)
+        if pid == me:
+            continue
+        cmd = proc_cmdline(pid)
+        if not cmd or "listen_start" in cmd:
+            continue
+        if pattern in cmd:
+            found.append(pid)
+    return found
+
+
+def proc_running(pattern):
+    return bool(find_pids(pattern))
 
 
 def setup_raw(fd):
@@ -180,18 +209,28 @@ class FrameParser:
 # ---------------------------------------------------------------- 动作
 
 def stop_digit(dry):
-    """停掉号码牌程序，把相机让出来。"""
-    if not proc_running(DIGIT_PATTERN):
+    """停掉号码牌程序，把相机让出来。
+
+    只用 SIGTERM，不用 SIGKILL：-9 会让它来不及释放相机和 VI 缓冲，
+    下一次启动就会撞上「No buffer space available」然后 SIGSEGV。
+    """
+    pids = find_pids(DIGIT_PATTERN)
+    if not pids:
         log("号码牌程序没在跑，跳过停止")
         return True
 
-    log("停止号码牌程序（{}）".format(DIGIT_PATTERN))
+    log("停止号码牌程序（{}，pid {}）".format(DIGIT_PATTERN, pids))
     if dry:
         return True
 
-    subprocess.call(["pkill", "-f", DIGIT_PATTERN])
-    # 等它自己退出。不要用 -9：-9 会让它来不及释放相机，下一次启动照样崩
-    for _ in range(100):                # 最多 10 秒
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except Exception as exc:
+            log("向 {} 发 SIGTERM 失败：{}".format(pid, exc))
+
+    # 等它自己退出，最多 10 秒
+    for _ in range(100):
         if not proc_running(DIGIT_PATTERN):
             log("号码牌程序已退出")
             time.sleep(CAMERA_RELEASE_MS / 1000.0)
