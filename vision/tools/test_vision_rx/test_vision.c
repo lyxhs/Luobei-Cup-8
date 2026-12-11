@@ -20,17 +20,34 @@ static int pass = 0, fail = 0;
     else      { printf("  [FAIL] %s\n", msg); fail++; }              \
   } while (0)
 
+// 驱动里 VIS_INSTANCE 由 app_config.h 的 CFG_VISION_ON_UART5 决定，
+// 现在板子上视觉接 U10（UART5），所以喂给 huart5。
+#define VIS_TEST_UART huart5
+
 // 等效于串口线上真来了一个字节
 static void feed_byte(uint8_t b) {
   *g_rx_buf = b;
-  HAL_UART_RxCpltCallback(&huart4);
+  HAL_UART_RxCpltCallback(&VIS_TEST_UART);
 }
 
-// AA 55 CMD DATA，固定 4 字节
+// CRC8：多项式 0x07、初值 0x00，覆盖 LEN + CMD + DATA
+static uint8_t crc8(const uint8_t *p, int n) {
+  uint8_t c = 0;
+  for (int i = 0; i < n; i++) {
+    c ^= p[i];
+    for (int b = 0; b < 8; b++) {
+      c = (c & 0x80u) ? (uint8_t)((c << 1) ^ 0x07u) : (uint8_t)(c << 1);
+    }
+  }
+  return c;
+}
+
+// AA 55 LEN CMD DATA CRC8，LEN 固定 1，所以整帧 6 字节
 static void feed_frame(uint8_t cmd, uint8_t data) {
-  uint8_t f[4] = { 0xAA, 0x55, cmd, data };
-  printf("    帧: %02X %02X %02X %02X\n", f[0], f[1], f[2], f[3]);
-  for (int i = 0; i < 4; i++) feed_byte(f[i]);
+  uint8_t body[3] = { 0x01, cmd, data };
+  uint8_t f[6] = { 0xAA, 0x55, body[0], body[1], body[2], crc8(body, 3) };
+  printf("    帧: %02X %02X %02X %02X %02X %02X\n", f[0], f[1], f[2], f[3], f[4], f[5]);
+  for (int i = 0; i < 6; i++) feed_byte(f[i]);
 }
 
 // 每 10ms 调一次 Vision_Update，跟固件主循环一样
@@ -68,7 +85,7 @@ int main(void) {
 
   printf("\n4) 半帧断掉后能恢复\n");
   VisionUart_Init();
-  feed_byte(0xAA); feed_byte(0x55); feed_byte(0x22);   // 少了 DATA
+  feed_byte(0xAA); feed_byte(0x55); feed_byte(0x01); feed_byte(0x22);   // 少了 DATA 和 CRC
   feed_frame(0x22, 0x03);
   feed_frame(0x22, 0x03);
   CHECK((int)(unsigned char)Vision_GetColor() == 3, "重新同步后收到黄");
@@ -76,7 +93,10 @@ int main(void) {
   printf("\n5) 灯色越界（0x22 07）\n");
   VisionUart_Init();
   feed_frame(0x22, 0x07);
-  CHECK(Vision_GetFrameCount() == 0, "越界数据丢掉，不计帧");
+  /* 固件的语义：越界值不采信（颜色不动，仍是初值 0xFF），
+     但帧本身是完整收到且 CRC 正确的，所以照样计入帧数——它证明链路活着。 */
+  CHECK(Vision_GetFrameCount() == 1, "越界值不采信，但帧照算");
+  CHECK((int)(unsigned char)Vision_GetColor() == 0xFF, "颜色保持初值，没被 0x07 污染");
   feed_frame(0x22, 0x02);
   CHECK((int)(unsigned char)Vision_GetColor() == 2, "随后正常帧照收");
 

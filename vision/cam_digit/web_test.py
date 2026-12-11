@@ -15,7 +15,7 @@ import serial6
 import signlock
 from maix import camera, image, nn
 
-MODEL = os.environ.get("MODEL", "/root/models/334921/model_334921.mud")
+MODEL = os.environ.get("MODEL", "/root/models/333104/model_333104.mud")
 TH = {
     "RED":    [[15, 100, 35, 127, 15, 127]],
     "YELLOW": [[45, 100, -30, 35, 40, 127]],
@@ -52,7 +52,6 @@ TH_ROOT = "/root/dataset"
 
 # 串口给电控：AA 55 | 01 | CMD | DATA | CRC8，115200 8N1
 # CMD 0x22 灯(00 无 / 01 红 / 02 绿 / 03 黄)，CMD 0x23 路线(01/02/03)
-# 电控要求 500ms 一帧、停发算没数据，所以走心跳：结果只改待发值，发送由后台线程按拍子重复。
 # 默认 /dev/serial0；接 A18/A19 用 UART_DEV=/dev/ttyS1 覆盖。ttyS0 与 MaixVision 共线会串字节。
 SERIAL_DEV = os.environ.get("UART_DEV", "/dev/serial0")
 SERIAL_PERIOD = 0.5
@@ -73,7 +72,6 @@ serial_stat = {"sent": 0, "last": None, "last_ms": 0, "error": None}
 serial_now = {"light": 0x00, "route": 0x00}
 
 def send(cmd, data, what=""):
-    # 串口出错绝不抛异常，不能把识别拖挂
     if uart_fd < 0:
         return
     frame = build_frame(cmd, data)
@@ -96,7 +94,6 @@ def serial_heartbeat():
 
 DEC = decide.Decider()
 
-# 难例：置信度低或两路打架时才存，补拍时照着拍
 HARD_DIR = "/root/hard"
 HARD_PROB = 0.45
 HARD_MIN_GAP = 5.0
@@ -119,20 +116,20 @@ def apply_result(res):
         return
     apply_digit(res.get("top") or [], res.get("digit"), res.get("agree", True))
 
-# 空场景闸门：没有点阵结构就不发数字。实测真牌面 dots 7~40、sim 2~27；白墙/桌面 dots 0。
+
 GATE_MIN_DOTS = 4
 GATE_MIN_SIM = 2
 GATE_BIG_RATIO = 0.02
 GATE_BIG_SIDE = 0.35
-# 大小闸门：牌在画面里太小就别猜。远距离下 1 和 2 只差几个像素的灰边，模型必然乱跳，
-# 宁可发 00 让车知道"没看清"。60 像素≈画面宽度十分之一，可按现场改 SIGN_MIN_W。
+# 牌在画面里太小不猜。
+# 60 像素≈画面宽度十分之一，可按现场改 SIGN_MIN_W。
 SIGN_MIN_W = int(os.environ.get("SIGN_MIN_W", "60"))
 gate_stat = {"gated": 0, "scene": None}
 lock_stat = {"dots": 0, "box": None, "w": 0, "how": "", "score": 0.0}
 last_lock = None
 
 def size_gate():
-    # 锁到了牌但太小 → 不猜；压根没锁到（w=0）交给空场景闸门判，不在这里拦。
+    # 锁到牌但太小 → 不猜
     w = lock_stat.get("w") or 0
     return (w < SIGN_MIN_W) if w > 0 else False, w
 
@@ -182,7 +179,7 @@ def maybe_save_hard(img, label, prob, agree=True):
 
 def top_of(target, fit=None):
     # classify 有滞后：返回的是上一次的结果，第一张给全 0。所以要连调两次取第二次。
-    # 它不是线程安全的，常驻循环和 /capture 同时用要加锁；而且会改传入图的格式，得喂副本。
+    # 它不是线程安全的，常驻循环和 /capture 同时用要加锁；而且会改传入图的格式
     if fit is None:
         fit = image.Fit.FIT_FILL
     with nn_lock:
@@ -200,7 +197,6 @@ def top_of(target, fit=None):
     return top, label, prob
 
 def find_bright_box(img, outer=None):
-    # 把亮斑外接框收紧再喂模型，等于把距离和位置归一化掉
     ox = oy = 0
     region = img
     if outer is not None:
@@ -248,8 +244,6 @@ def crop_by_box(img, box):
         return None
 
 def two_view_top(img, allow_roi=True):
-    # 先按点阵把牌锁出来、正方形裁切、等比放大再推理，整帧那路只用来比一致性。
-    # 牌只占几十像素时整帧判不准，放大后牌面占满输入才稳。锁不到就退回整帧，交给闸门拦。
     global last_lock
     if classifier is None:
         return [], None, 0.0, True
@@ -342,7 +336,6 @@ def counts():
     return out
 
 def jpeg_bytes(img, quality=80):
-    # 直接编码 17ms，写文件再读回来 115ms
     try:
         return bytes(img.to_jpeg(quality=quality).to_bytes())
     except Exception:
@@ -401,7 +394,7 @@ def square_box(img, x, y, w, h, margin):
     return (x0, y0, side)
 
 def find_roi_box(img):
-    # 距离自适应：近处整帧就够，远处裁红板放大。实测近处整帧全对、远处裁了才全对。
+    # 距离自适应
     try:
         reds = img.find_blobs(TH["RED"], area_threshold=300, merge=True)
     except Exception:
@@ -455,7 +448,6 @@ def analyze(use_roi=True):
     too_small, sign_w = size_gate()
     if too_small:
         g_ok = False
-    # 检测模型说有牌且分数够，就别让点阵闸门再拦一次：它比"数亮点"更懂目标
     if (not g_ok) and lock_stat.get("how") == "yolo" and (lock_stat.get("score") or 0.0) >= 0.4:
         g_ok = True
     scene = dict(scene or {})
@@ -615,7 +607,7 @@ def handle(conn):
         elif path == "/stream":
             http(conn, 410, "text/plain", "stream disabled, use /snap polling")
         elif path == "/snap":
-            # 回常驻循环缓存的帧，不抢相机
+            # 回常驻循环缓存的帧
             last_view = pytime.time()
             with img_lock:
                 data = last_jpg
@@ -624,7 +616,6 @@ def handle(conn):
             http(conn, 200, "image/jpeg", data)
         elif path == "/capture":
             use_roi = q.get("roi", ["0"])[0] != "0"
-            # 读帧卡死时不能无限等锁，否则整个页面冻住
             if not run_lock.acquire(timeout=10):
                 json_resp(conn, {"error": "busy: camera read stuck, try again", "busy": True})
                 return
@@ -643,7 +634,6 @@ def handle(conn):
             apply_result(result)
             json_resp(conn, result)
         elif path == "/views":
-            # 同一帧跑三路比一比：整帧 / 红板 ROI / 亮点归一化
             try:
                 img = grab()
                 roi = find_roi_box(img)
@@ -680,7 +670,7 @@ def handle(conn):
                              "lock": {"dots": lock_stat.get("dots", 0), "box": lock_stat.get("box")},
                              "temp": read_temp()})
         elif path == "/decide":
-            # 调参用：看投票窗口里现在攒了什么，为什么不切换
+            # 调参用：看投票窗口里现在攒了什么
             json_resp(conn, {"hist": [[h[0], round(h[1], 2), h[2]] for h in DEC.hist],
                              "digit": DEC.digit, "pending": DEC.pending[0] if DEC.pending else None,
                              "rejected": DEC.rejected,
@@ -746,43 +736,51 @@ def auto_loop():
     print("AUTO loop start", flush=True)
     n = 0
     while not auto_stop.is_set():
-        t0 = pytime.time()
-        n += 1
+        # 相机同一时刻只能一个人读：网页 /capture 也走 run_lock，这里不拿锁就会
+        # 两边同时 cam.read()，后到的那个报 "camera read failed"。
+        if not run_lock.acquire(timeout=2.0):
+            pytime.sleep(0.05)
+            continue
         try:
-            img = grab()
+            t0 = pytime.time()
+            n += 1
             try:
-                small = img.resize(320, 240)
-            except Exception:
-                small = img
-            watching = (t0 - last_view) < 2.0
-            if watching:
-                with img_lock:
-                    last_bgr = img
-                    last_jpg = jpeg_bytes(small, 55)
-            light, lights = lights_of(small, img.width(), img.height())
-            apply_light(light, lights)
-            auto_state["loops"] += 1
-            if n % AUTO_DIGIT_EVERY == 0:
-                top, digit, prob, agree = digit_once(img)
-                ok, scene = scene_gate(img)
-                too_small, sign_w = size_gate()
-                if too_small:
-                    ok = False
-                scene = dict(scene or {})
-                scene["w"] = sign_w
-                gate_stat["scene"] = scene
-                auto_state["scene"] = scene
-                if ok:
-                    apply_digit(top, digit, agree)
-                else:
-                    gate_stat["gated"] += 1
-                maybe_save_hard(img, digit, prob, agree and ok)
-                auto_state["digits"] = auto_state.get("digits", 0) + 1
-                auto_state["agree"] = agree
-                auto_state["prob"] = prob
-        except Exception as exc:
-            print("auto error:", exc, flush=True)
-            pytime.sleep(0.5)
+                img = grab()
+                try:
+                    small = img.resize(320, 240)
+                except Exception:
+                    small = img
+                watching = (t0 - last_view) < 2.0
+                if watching:
+                    with img_lock:
+                        last_bgr = img
+                        last_jpg = jpeg_bytes(small, 55)
+                light, lights = lights_of(small, img.width(), img.height())
+                apply_light(light, lights)
+                auto_state["loops"] += 1
+                if n % AUTO_DIGIT_EVERY == 0:
+                    top, digit, prob, agree = digit_once(img)
+                    ok, scene = scene_gate(img)
+                    too_small, sign_w = size_gate()
+                    if too_small:
+                        ok = False
+                    scene = dict(scene or {})
+                    scene["w"] = sign_w
+                    gate_stat["scene"] = scene
+                    auto_state["scene"] = scene
+                    if ok:
+                        apply_digit(top, digit, agree)
+                    else:
+                        gate_stat["gated"] += 1
+                    maybe_save_hard(img, digit, prob, agree and ok)
+                    auto_state["digits"] = auto_state.get("digits", 0) + 1
+                    auto_state["agree"] = agree
+                    auto_state["prob"] = prob
+            except Exception as exc:
+                print("auto error:", exc, flush=True)
+                pytime.sleep(0.5)
+        finally:
+            run_lock.release()
         target = AUTO_FAST_DT if (pytime.time() - last_view) < 2.0 else AUTO_TARGET_DT
         dt = pytime.time() - t0
         if dt < target:

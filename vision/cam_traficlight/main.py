@@ -1,5 +1,5 @@
 # 红绿灯识别：YOLO 找灯牌，再对框内做 HSV 判色，结果经串口发给主控。
-# 串口协议跟电控 bsp/bsp_vision_uart.c 对齐：AA 55 CMD DATA
+# 串口协议跟电控 bsp/bsp_vision_uart.c 对齐：AA 55 LEN CMD DATA CRC8（6 字节）
 # 灯色 00 灭 / 01 红 / 02 绿 / 03 黄，500ms 发一帧，没目标也要照发 00。
 # 检测框另外用 comm 协议投给 MaixVision，方便在电脑上看效果。
 
@@ -156,7 +156,8 @@ class ColorJudge:
 
 
 class MainUart:
-    # 帧：AA 55 CMD DATA，固定 4 字节，不带长度和 CRC
+    # 帧：AA 55 LEN CMD DATA... CRC8，LEN 是 DATA 字节数
+    # 灯色和心跳都是 1 字节数据，所以固定 6 字节，例如灭：AA 55 01 22 00 EF
     # CMD 0x21 = 心跳，0x22 = 灯色，0x23 = 路线，跟固件 bsp_vision_uart.c 一一对应
     # 类别得按名字查表：333606 是 green=0/red=1/yellow=2，跟协议对不上
     # 另外绿灯是 02、黄灯是 03，老版是黄 02 绿 03，改协议最容易在这翻车
@@ -167,9 +168,20 @@ class MainUart:
     CODE = {"red": 0x01, "green": 0x02, "yellow": 0x03}
     OFF = 0x00
 
+    @staticmethod
+    def crc8(body):
+        """CRC8：多项式 0x07、初值 0x00，覆盖 LEN + CMD + DATA。"""
+        crc = 0
+        for b in body:
+            crc ^= b & 0xFF
+            for _ in range(8):
+                crc = ((crc << 1) ^ 0x07) & 0xFF if (crc & 0x80) else (crc << 1) & 0xFF
+        return crc
+
     @classmethod
     def build_frame(cls, cmd, code):
-        return bytes([0xAA, 0x55, cmd & 0xFF, code & 0xFF])
+        body = [0x01, cmd & 0xFF, code & 0xFF]      # LEN=1、CMD、DATA
+        return bytes([0xAA, 0x55] + body + [cls.crc8(body)])
 
     def __init__(self, dev=UART_DEV, baud=UART_BAUD, enable=ENABLE_UART):
         self.enable = enable
@@ -229,7 +241,7 @@ class MainUart:
         return True
 
     def send_heartbeat(self, seq):
-        """心跳帧：AA 55 21 <序号>。
+        """心跳帧：AA 55 01 21 <序号> <CRC>。
 
         单独发、无条件发，是因为它要回答的问题跟灯色无关：
         「视觉程序还在跑吗」。判色关了、镜头前没灯、YOLO 这一帧卡了一下，

@@ -22,4 +22,10 @@ HAL_StatusTypeDef HAL_UART_Receive_IT(UART_HandleTypeDef *h, uint8_t *p, uint16_
   return HAL_OK;
 }
 
-UART_HandleTypeDef huart4 = { (UART_TypeDef *)0x40004C00u };
+UART_TypeDef g_uart4_reg;
+UART_TypeDef g_uart5_reg;
+
+UART_HandleTypeDef huart4 = { &g_uart4_reg, { 115200u } };
+UART_HandleTypeDef huart5 = { &g_uart5_reg, { 115200u } };
+
+HAL_StatusTypeDef HAL_UART_Init(UART_HandleTypeDef *h) { (void)h; return HAL_OK; }

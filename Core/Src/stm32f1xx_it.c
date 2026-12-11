@@ -22,6 +22,9 @@
 #include "stm32f1xx_it.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "app_config.h"   /* 串口分工：CFG_VISION_ON_UART5 决定哪路是 LoRa */
+#include "bsp_rc_link.h"        /* BSP_Rc_IrqHandler */
+#include "bsp_vision_uart.h"    /* Vision_IrqMark：视觉口中断计数 */
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -205,7 +208,11 @@ void SysTick_Handler(void)
 void UART4_IRQHandler(void)
 {
   /* USER CODE BEGIN UART4_IRQn 0 */
-
+#if CFG_VISION_ON_UART5
+  BSP_Rc_IrqHandler();   /* 本工程 LoRa 在 UART4（串口 2 / H3） */
+#else
+  Vision_IrqMark();      /* 本工程视觉在 UART4 */
+#endif
   /* USER CODE END UART4_IRQn 0 */
   HAL_UART_IRQHandler(&huart4);
   /* USER CODE BEGIN UART4_IRQn 1 */
@@ -219,7 +226,11 @@ void UART4_IRQHandler(void)
 void UART5_IRQHandler(void)
 {
   /* USER CODE BEGIN UART5_IRQn 0 */
-  BSP_Rc_IrqHandler();   /* 直接读 DR 的遥控状态机，不走 HAL 接收 */
+#if (CFG_VISION_ON_UART5 == 0)
+  BSP_Rc_IrqHandler();   /* 本工程 LoRa 在 UART5（串口 1 / U10） */
+#else
+  Vision_IrqMark();      /* 本工程视觉在 UART5（串口 1 / U10） */
+#endif
   /* USER CODE END UART5_IRQn 0 */
   HAL_UART_IRQHandler(&huart5);
   /* USER CODE BEGIN UART5_IRQn 1 */
@@ -229,9 +240,10 @@ void UART5_IRQHandler(void)
 
 /* USER CODE BEGIN 1 */
 
-/* 串口中断分工（新板）：
- *   UART4 = 视觉（PC10/PC11），CubeMX 生成的 UART4_IRQHandler → HAL 接收；
- *   UART5 = LoRa 遥控（PC12/PD2），UART5_IRQHandler 里先调 BSP_Rc_IrqHandler()；
- *   USART2 = 舵机半双工（PA2），轮询发送，不需要中断。 */
+/* 串口中断分工（按 app_config.h 的 CFG_VISION_ON_UART5）：
+ *   CFG_VISION_ON_UART5 = 1（当前）：视觉 UART5（串口1 / U10），LoRa UART4（串口2 / H3）
+ *   CFG_VISION_ON_UART5 = 0        ：视觉 UART4（串口2 / H3），LoRa UART5（串口1 / U10）
+ *   视觉走 HAL 接收（HAL_UART_RxCpltCallback），LoRa 在中断里直接读 DR，
+ *   所以 BSP_Rc_IrqHandler() 必须挂在 LoRa 那一路上。 */
 
 /* USER CODE END 1 */

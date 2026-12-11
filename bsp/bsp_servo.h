@@ -26,7 +26,6 @@
 #define SERVO_LINE_HAS_PULLUP   1
 #endif
 
-#define SERVO_SCAN_MAX          7u      /* 上电扫描 ID 0~7（出厂多为 0 号） */
 #define SERVO_RX_TIMEOUT_MS     30u     /* 读类指令等回复 */
 #define SERVO_TX_ECHO_MS        8u      /* 控制类指令只等回显过去 */
 #define SERVO_MODE_SETTLE_MS    500u    /* PMOD 生效时间 */
@@ -45,13 +44,9 @@ typedef struct {
     uint16_t timeouts;                      /* 读超时次数 */
     uint8_t  queue_len;                     /* 队列剩余条数 */
     uint8_t  last_err;                      /* 1=超时 2=队列满 3=发送失败 4=ID非法 */
-    uint16_t rx_bytes;                      /* 上电扫描累计收到的字节数，0 = 线上无任何回读 */
-    uint16_t found_mask;                    /* bit0~7 → 有应答的 ID（bit0 即 0 号） */
-    uint8_t  probe_len[SERVO_SCAN_MAX + 1u];/* 各 ID 扫描时收到的字节数 */
-    uint8_t  id_fixed;                      /* 本次上电自动编号写成的 ID，0 = 没改 */
 } ServoState_t;
 
-/* 上电扫描 ID 0~7 找在线舵机，再读 1~4 的模式，不产生动作 */
+/* 复位舵机状态与总线，不产生动作 */
 void Servo_Init(void);
 
 /* 主循环每拍调用，发队列指令、收回复，不阻塞 */

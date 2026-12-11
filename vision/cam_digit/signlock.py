@@ -1,19 +1,18 @@
-# signlock.py - 锁定灯牌并等比放大
-# 灯牌 = 一堆等距亮点。找亮点 -> 按点距聚类 -> 取最大簇 -> 外接框扩 1.3 倍取正方形。
-# 正方形裁切配正方形输入，形状不拉伸。纯逻辑，不 import maix。
+# signlock.py —— 在画面里把灯牌框出来，再按正方形裁好交给分类
 import math
 
-# 灯点：亮，芯过曝偏黄绿
+# LAB 阈值。第一组是正常点，第二组是过曝、芯偏黄绿的（近距离常见）
 TH_DOT = [[62, 100, -25, 45, 8, 127], [45, 100, 40, 127, 25, 127]]
 TH_DOT_LOW = [[40, 100, -30, 50, 5, 127]]
 TH_RED = [[15, 100, 35, 127, 15, 127]]
 
-MIN_DOTS = 10
+MIN_DOTS = 10      # 少于这个数算没找到牌
 MAX_DOTS = 120
-PAD = 1.30
+PAD = 1.30         # 外接框放大系数
+
 
 def _dots(img, th, area_min=2, max_side=48):
-    # 必须限数量：阈值太松时 640x480 上会出几千个点，聚类是 O(n^2)，能把整机拖死
+    """在一帧里找亮点，返回中心点列表。"""
     pts = []
     try:
         blobs = img.find_blobs(th, area_threshold=area_min, merge=True)
@@ -28,11 +27,13 @@ def _dots(img, th, area_min=2, max_side=48):
     if len(cand) > MAX_DOTS:
         cand.sort(reverse=True)
         cand = cand[:MAX_DOTS]
-    for _a, cx, cy in cand:
+    for _, cx, cy in cand:
         pts.append((cx, cy))
     return pts
 
+
 def _cluster(pts):
+    """按最近邻间距把点分团，返回点数最多的那一团。"""
     n = len(pts)
     if n == 0 or n > MAX_DOTS:
         return []
@@ -47,6 +48,7 @@ def _cluster(pts):
     nn.sort()
     step = nn[len(nn) // 2] if nn else 8.0
     thr = max(4.0, step * 2.2)
+
     parent = list(range(n))
 
     def find(i):
@@ -61,13 +63,15 @@ def _cluster(pts):
                 a, b = find(i), find(j)
                 if a != b:
                     parent[a] = b
+
     groups = {}
     for i in range(n):
         groups.setdefault(find(i), []).append(pts[i])
     return max(groups.values(), key=len) if groups else []
 
+
 def _red_box(img):
-    # 远距离点糊在一起时的兜底：找最亮的红色区域。LED 牌 meanL 60+，场地红道具 20 左右。
+    """兜底：牌子太远、点糊成一片时找不到点，就找最亮的红色区域。"""
     try:
         reds = img.find_blobs(TH_RED, area_threshold=200, merge=True)
     except Exception:
@@ -77,6 +81,7 @@ def _red_box(img):
         x, y, w, h = b.rect()
         if w < 14 or h < 14:
             continue
+        # 太大的一般是墙面/背景，不是牌子
         if max(w, h) > 0.7 * min(img.width(), img.height()):
             continue
         try:
@@ -87,6 +92,7 @@ def _red_box(img):
             best_l, best = lum, (x, y, w, h)
     if best is None:
         return None, 0
+
     side = max(best[2], best[3]) * 1.15
     cx, cy = best[0] + best[2] / 2.0, best[1] + best[3] / 2.0
     side = min(side, min(img.width(), img.height()))
@@ -94,8 +100,9 @@ def _red_box(img):
     y = int(max(0, min(img.height() - side, cy - side / 2.0)))
     return (x, y, int(side)), int(best[2] * best[3])
 
+
 def detect(img):
-    # 返回 (box, info)，box 是 (x, y, side)。先按点阵聚类，不行再用红色区域兜底。
+    """返回 (box, info)。box=(x,y,side) 给下游裁图；info 是调试用的中间量。"""
     for th, area_min in ((TH_DOT, 2), (TH_DOT_LOW, 1)):
         pts = _dots(img, th, area_min=area_min)
         grp = _cluster(pts)
@@ -112,6 +119,7 @@ def detect(img):
             y = int(max(0, min(img.height() - side, cy - side / 2.0)))
             info = {"dots": len(grp), "all": len(pts), "w": int(bw), "h": int(bh), "how": "dots"}
             return (x, y, int(side)), info
+
     box, area = _red_box(img)
     if box is not None:
         return box, {"dots": 0, "all": 0, "w": 0, "h": 0, "area": area, "how": "red"}

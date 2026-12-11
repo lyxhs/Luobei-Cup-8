@@ -1,1 +1,11 @@
-.idea/editor.xml
+# IDE 配置（各人机器不一样，不进版本库）
+.idea/
+
+# CMake/CLion 构建产物
+cmake-build-*/
+
+# 本地代码审查工具的运行日志（每个会话都会生成，不是源码）
+.mimosa/
+
+# local eval set (355 crops), not committed
+vision/cam_digit/eval_set/

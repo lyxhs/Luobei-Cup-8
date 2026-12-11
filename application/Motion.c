@@ -32,11 +32,16 @@ volatile int Vis_Color_Val = 0;         /* 防抖后颜色：0灭/1红/2绿/3黄
 volatile int Vis_Digit_Val = 0;         /* 已确认的数字，0=没有 */
 volatile int Vis_Alive_Val = 0;         /* 1 = 视觉还在发数据 */
 volatile uint32_t Vis_Frames_Val = 0;   /* 累计收到的帧数 */
+volatile uint32_t Vis_Bytes_Val = 0;    /* 累计收到的原始字节数（诊断：不涨=线上没数据） */
+volatile uint32_t Vis_CrcErr_Val = 0;   /* 累计 CRC 错帧数（诊断） */
+volatile uint32_t Vis_Irq_Val = 0;      /* 累计串口中断次数（诊断：不涨=线上没电平跳变） */
+volatile uint32_t Vis_ErrMask_Val = 0;  /* PE/FE/NE/ORE 累计（诊断：非0=波特率或电平不对） */
 volatile int Light_Hold_Val = 0;        /* 1 = 正在因红灯停车 */
 volatile int Route_Src_Val = 0;         /* 0=等号码牌 1=按号码牌选路 2=超时按回退路线 */
 
 /* 灰度观测口 */
 volatile int Gray_Choice_Val = 0;      /* 1直 2右 3左 */
+volatile int Gray_OnLine_Val = 0;      /* 1 = 中间探头压线（车正压在线中央） */
 volatile int Gray_Bits_Val = 0;        /* 1 =压黑线 */
 volatile float Gray_Weight_Val = 0.0f; /* 左偏为正/右偏为负 */
 volatile int Task_State_Val = 0;       /* 状态机状态：0循迹 1左转 2右转 3超时停车 */
@@ -44,15 +49,37 @@ volatile uint32_t Gray_Turn_Count_Val = 0; /* 已完成的直角转弯次数 */
 volatile int Gray_Circle_Pat_Val = 0;      /* 圆特征：0不是切点 1切点（右+中同时压黑） */
 volatile int Gray_Circle_State_Val = 0;    /* 圆状态：0未武装 1已武装 2调试停车 3圈上 4已出圈 */
 volatile int Circle_Cfg_Err = 0;           /* 1 = 圆参数注入失败（正常应为 0） */
-volatile int Task_Phase_Val = 0;           /* 任务阶段：0选路 1沿路 2圆 3跑完 */
+volatile int Task_Phase_Val = 0;           /* 任务阶段：0选路 1沿横线 2圆 3出圈后 4通道 */
+volatile int Task_Phase_Ms_Val = 0;        /* 当前阶段已持续毫秒，调圆/汇合点用 */
+volatile int Light_Armed_Val = 0;          /* 1 = 红绿灯已解锁（进圆或出圈后） */
 volatile int Mission_Cfg_Err = 0;          /* 1 = 路线参数注入失败（正常应为 0） */
 volatile int Route_Val = 0;                /* 状态机里实际生效的路线号（0=未启用） */
+volatile int Team_Side_Val = 0;            /* 场地方位：0红方 1蓝方 */
+
+/* 换边后的点动反馈：红方点 1 下，蓝方点 2 下 */
+static uint8_t  s_side_fb_left = 0;        /* 剩余脉冲数 */
+static uint8_t  s_side_fb_on = 0;          /* 1 = 正在转，0 = 两下之间的停顿 */
+static uint16_t s_side_fb_ms = 0;          /* 当前这一段的剩余毫秒 */
+static uint8_t  s_side_fb_wheel = 0;       /* 轮位下标 MECANUM_WHEEL_*，不是电机号 */
 
 /* 遥控观测口 */
 volatile int Rc_Alive_Val = 0;             /* 1 = 300ms 内收到过 LoRa 有效帧 */
 volatile int Rc_Mode_Val = 0;              /* 0待机 1自动 2手动 */
 volatile uint32_t Rc_Frames_Val = 0;       /* 累计有效帧数（CRC通过） */
 volatile uint32_t Rc_CrcErr_Val = 0;       /* 累计CRC错误帧数 */
+volatile int Rc_Keys_Val = 0;              /* 遥控器按键掩码原值（诊断：按K8应变0x10） */
+volatile int Side_Key_Cnt_Val = 0;         /* 换边真正触发的次数（诊断） */
+volatile int Rc_Vx_Val = 0;                /* 摇杆原始 -1000~1000（诊断：回中应接近0） */
+volatile int Rc_Vy_Val = 0;
+volatile int Rc_W_Val = 0;
+volatile int Rc_Arm_Val = 0;               /* 右摇杆上下原始 -1000~1000（遥控端第 4 轴） */
+
+/* 舵机观测口 */
+volatile float Servo_Cmd_Angle_Val  = 135.0f;  /* 1 号：右摇杆左右换算出的目标角度 */
+volatile int   Servo_Cmd_En_Val     = 0;       /* 1 = 遥控在线，允许摇杆控舵机 */
+volatile float Servo2_Cmd_Angle_Val = 90.0f;   /* 2 号：右摇杆上下换算出的目标角度 */
+volatile int   Servo3_Spin_Dir_Val  = 0;        /* 3 号：0=停，1=顺时针(K6)，-1=逆时针(K5) */
+volatile int   Servo4_Spin_Dir_Val  = 0;        /* 4 号：0=停，1=顺时针(K3)，-1=逆时针(K4) */
 
 /* BMI088 观测口 */
 volatile float Imu_Gz_Val = 0.0f;          /* Z 轴角速度 度/秒（已减零偏） */
@@ -86,12 +113,16 @@ static const TaskCircleCfg_t s_circle_cfg = {
     .enter_timeout_ms = CFG_CIRCLE_ENTER_TIMEOUT_MS,
     .enter_splits     = CFG_CIRCLE_ENTER_SPLITS,
     .exit_splits      = CFG_CIRCLE_EXIT_SPLITS,
+    .exit_total_n     = CFG_CIRCLE_EXIT_TANGENT_N,
+    .tan_min_gap_ms   = CFG_CIRCLE_TAN_MIN_GAP_MS,
+    .exit_guard_ms    = CFG_CIRCLE_EXIT_GUARD_MS,
 };
 
 static TaskMissionCfg_t s_mission_cfg = {
-    .route     = CFG_ROUTE_DEFAULT,
-    .confirm_n = CFG_ROUTE_CONFIRM_N,
-    .finish_vx = CFG_FINISH_VX,
+    .route           = CFG_ROUTE_DEFAULT,
+    .confirm_n       = CFG_ROUTE_CONFIRM_N,
+    .finish_vx       = CFG_FINISH_VX,
+    .route_run_guard_ms = CFG_ROUTE_RUN_GUARD_MS,
 };
 
 void Motor_Get_Speed(int id) {
@@ -101,6 +132,10 @@ void Motor_Get_Speed(int id) {
 void Motor_Init(void) {
     BSP_Motor_Init();
     BSP_Gray_Init();
+    Task_SetSide(CFG_TEAM_SIDE_DEFAULT);
+    Team_Side_Val = (int)Task_GetSide();
+    /* 权重表是为蓝方调的；红方镜像使用（位置对调，正负号不变） */
+    BSP_Gray_SetWeightMirror((CFG_TEAM_SIDE_DEFAULT == 0) ? 1U : 0U);
 
     for (int i = 0; i < 4; i++) {
         BSP_Motor_SetDriveInvert(i, ((CFG_DRIVE_INVERT_MASK >> i) & 1U) != 0U);
@@ -111,7 +146,9 @@ void Motor_Init(void) {
         LPF_Init(&s_speed_lpf[i], CFG_SPEED_LPF_HZ, CFG_CTRL_HZ);
     }
 
-    Mecanum_Init(0.026f, 0.0575f, 0.09f);
+    /* 几何参数统一从 app_config.h 取，别再写死在这里。
+    改 app_config.h 的 CFG_WHEEL_RADIUS / CFG_HALF_WHEELBASE / CFG_HALF_TRACK 即可。 */
+    Mecanum_Init(CFG_WHEEL_RADIUS, CFG_HALF_WHEELBASE, CFG_HALF_TRACK);
     Tracking_PID_Init(CFG_Tracking_PID_KP, CFG_Tracking_PID_KI);
     Task_Init(CFG_LINE_VX, CFG_TURN_WZ, CFG_TURN_TIME_S, CFG_TURN_TIMEOUT_S);  /* 状态机参数注入 */
     Circle_Cfg_Err = (Task_CircleConfig(&s_circle_cfg) != 0) ? 1 : 0;
@@ -129,9 +166,9 @@ void Motor_Init(void) {
     Imu_AccId_Val = (int)imu_id.acc_id;
     Imu_GyrId_Val = (int)imu_id.gyro_id;
 
-    Servo_Init();                     /* 探测舵机 ID 1~4 并读模式 */
-    Servo_SetAngle(2u,135.0f,2000);
-    //Servo_SetAngle(4u,135.0f,2000);
+    Servo_Init();
+    (void)Servo_SetMode(CFG_SERVO_CTRL_ID, 1u);   /* 1 号舵机上电设成位置模式 */
+    (void)Servo_SetMode(CFG_SERVO2_ID, 1u);       /* 2 号舵机上电设成位置模式 */
 }
 
 void Motor_Running(void) {
@@ -195,6 +232,157 @@ static uint8_t Rc_EffectiveMode(RcLinkData_t rc) {
     return s_effective;
 }
 
+/* 待机时长按 K8 切换红/蓝方。
+ * 只有"不在自动模式 + 摇杆回中"时才响应，自动阶段按键无效，避免跑车时误触翻车。 */
+static void Side_Key_Update(RcLinkData_t rc, uint8_t rc_mode) {
+    static uint32_t s_hold_t0 = 0;
+    static uint8_t  s_hold_fired = 0;   /* 本次按住已触发过，必须松手才能再翻一次 */
+    uint8_t side;
+    uint8_t stick_idle;
+
+    stick_idle = (rc.vx > -CFG_SIDE_STICK_TH && rc.vx < CFG_SIDE_STICK_TH &&
+                  rc.vy > -CFG_SIDE_STICK_TH && rc.vy < CFG_SIDE_STICK_TH &&
+                  rc.w  > -CFG_SIDE_STICK_TH && rc.w  < CFG_SIDE_STICK_TH) ? 1u : 0u;
+
+    if (rc.alive == 0u || rc_mode == RC_MODE_AUTO || stick_idle == 0u) {
+        s_hold_t0 = 0;
+        s_hold_fired = 0;
+        return;
+    }
+    if ((rc.keys & (uint8_t)CFG_SIDE_KEY) == 0u) {
+        s_hold_t0 = 0;
+        s_hold_fired = 0;      /* 松开：允许下一次按住再触发 */
+        return;
+    }
+    if (s_hold_fired != 0u) {
+        return;                /* 一直按着不放也只会翻一次 */
+    }
+    if (s_hold_t0 == 0u) {
+        s_hold_t0 = HAL_GetTick();
+        return;
+    }
+    if ((HAL_GetTick() - s_hold_t0) < CFG_SIDE_HOLD_MS) {
+        return;
+    }
+    s_hold_t0 = 0;
+    s_hold_fired = 1;
+
+    side = (Task_GetSide() == 0u) ? 1u : 0u;
+    Task_SetSide(side);
+    Team_Side_Val = (int)side;
+    /* 权重表跟随方位：红方(0)镜像，蓝方(1)用原表 */
+    BSP_Gray_SetWeightMirror((side == 0u) ? 1U : 0U);
+    Side_Key_Cnt_Val++;
+
+    /* 镜像变了，循迹状态机从选路阶段重来，并重新等号码牌 */
+    choose_way = CFG_ROUTE_DEFAULT;
+    s_mission_cfg.route = (uint8_t)choose_way;
+    (void)Task_MissionConfig(&s_mission_cfg);
+    Task_Init(CFG_LINE_VX, CFG_TURN_WZ, CFG_TURN_TIME_S, CFG_TURN_TIMEOUT_S);
+    Route_Src_Val = 0;
+
+    /* 反馈：红方点左前轮 1 下，蓝方点右前轮 2 下 */
+    s_side_fb_wheel = (side == 0u) ? (uint8_t)MECANUM_WHEEL_FL : (uint8_t)MECANUM_WHEEL_FR;
+    s_side_fb_left  = (side == 0u) ? 1u : 2u;
+    s_side_fb_on    = 1u;
+    s_side_fb_ms    = CFG_SIDE_FB_MS;
+}
+
+/* 改 ID 验证：按 K3/K4/K5/K6 分别让 ID 001/002/003/004 点动一次。 */
+static void Servo_Key_Probe(RcLinkData_t rc) {
+#if CFG_SERVO_KEY_PROBE
+    static uint8_t s_prev = 0u;
+    static float   s_angle[SERVO_ID_MAX];
+    static const uint8_t s_key[SERVO_ID_MAX] = {
+        CFG_SERVO_KEY_ID1, CFG_SERVO_KEY_ID2, CFG_SERVO_KEY_ID3, CFG_SERVO_KEY_ID4
+    };
+    uint8_t pressed = (uint8_t)(rc.keys & (uint8_t)(~s_prev));
+    s_prev = rc.keys;
+    if (rc.alive == 0u || pressed == 0u) return;
+#if CFG_SERVO3_KEY_SPIN
+    /* K5/K6 归 3 号舵机长按旋转，探针不响应这两个键 */
+    pressed &= (uint8_t)~(uint8_t)(CFG_SERVO3_KEY_CW | CFG_SERVO3_KEY_CCW);
+#endif
+#if CFG_SERVO4_KEY_SPIN
+    /* K3/K4 归 4 号舵机长按旋转，探针不响应这两个键 */
+    pressed &= (uint8_t)~(uint8_t)(CFG_SERVO4_KEY_CW | CFG_SERVO4_KEY_CCW);
+#endif
+
+    for (uint8_t i = 0u; i < SERVO_ID_MAX; i++) {
+        if ((pressed & s_key[i]) == 0u) continue;
+        s_angle[i] = (s_angle[i] == CFG_SERVO_KEY_PROBE_A)
+                     ? CFG_SERVO_KEY_PROBE_B : CFG_SERVO_KEY_PROBE_A;
+        (void)Servo_SetAngle((uint8_t)(i + 1u), s_angle[i], CFG_SERVO_KEY_PROBE_MS);
+    }
+#else
+    (void)rc;
+#endif
+}
+
+/* 3 号舵机长按旋转：按住周期刷新转速指令，松手立即停。 */
+static void Servo3_Key_Spin(RcLinkData_t rc) {
+#if CFG_SERVO3_KEY_SPIN
+    static uint32_t s_next = 0u;
+    static int      s_last_dir = 0;
+    int dir = 0;
+    if (rc.alive != 0u) {
+        if ((rc.keys & (uint8_t)CFG_SERVO3_KEY_CW) != 0u) {
+            dir = 1;
+        } else if ((rc.keys & (uint8_t)CFG_SERVO3_KEY_CCW) != 0u) {
+            dir = -1;
+        }
+    }
+    Servo3_Spin_Dir_Val = dir;
+    if (dir != s_last_dir) {
+        s_last_dir = dir;
+        s_next = 0u;                         /* 方向变化立刻下发 */
+        if (dir == 0) {
+            (void)Servo_Stop(CFG_SERVO3_ID);
+            return;
+        }
+    }
+    if (dir == 0) return;
+    uint32_t now = HAL_GetTick();
+    if ((int32_t)(now - s_next) < 0) return;
+    s_next = now + CFG_SERVO3_SPIN_RESEND_MS;
+    (void)Servo_SetSpin(CFG_SERVO3_ID, dir, CFG_SERVO3_SPIN_SPEED);
+#else
+    (void)rc;
+#endif
+}
+
+/* 4 号舵机长按旋转：按住周期刷新转速指令，松手立即停。 */
+static void Servo4_Key_Spin(RcLinkData_t rc) {
+#if CFG_SERVO4_KEY_SPIN
+    static uint32_t s_next = 0u;
+    static int      s_last_dir = 0;
+    int dir = 0;
+    if (rc.alive != 0u) {
+        if ((rc.keys & (uint8_t)CFG_SERVO4_KEY_CW) != 0u) {
+            dir = 1;
+        } else if ((rc.keys & (uint8_t)CFG_SERVO4_KEY_CCW) != 0u) {
+            dir = -1;
+        }
+    }
+    Servo4_Spin_Dir_Val = dir;
+    if (dir != s_last_dir) {
+        s_last_dir = dir;
+        s_next = 0u;                         /* 方向变化立刻下发 */
+        if (dir == 0) {
+            (void)Servo_Stop(CFG_SERVO4_ID);
+            return;
+        }
+    }
+    if (dir == 0) return;
+    uint32_t now = HAL_GetTick();
+    if ((int32_t)(now - s_next) < 0) return;
+    s_next = now + CFG_SERVO4_SPIN_RESEND_MS;
+    (void)Servo_SetSpin(CFG_SERVO4_ID, dir, CFG_SERVO4_SPIN_SPEED);
+#else
+    (void)rc;
+#endif
+}
+
 static uint8_t Light_Gate(VisionState_t vis) {
     static uint8_t s_hold = 0;
 
@@ -202,7 +390,7 @@ static uint8_t Light_Gate(VisionState_t vis) {
         s_hold = 0;
         return 0;
     }
-    if (CFG_VISION_LIGHT_ENABLE == 0 || Task_GetPhase() != TASK_PHASE_FINISH) {
+    if (CFG_VISION_LIGHT_ENABLE == 0 || Task_GetLightArmed() == 0u) {
         s_hold = 0;
         return 0;
     }
@@ -232,9 +420,14 @@ void Tracking_Motion(void) {
     Vis_Digit_Val = (int)vis.digit;
     Vis_Alive_Val = (int)vis.alive;
     Vis_Frames_Val = vis.frames;
+    Vis_Bytes_Val = Vision_GetByteCount();
+    Vis_CrcErr_Val = Vision_GetCrcErrCount();
+    Vis_Irq_Val = Vision_GetIrqCount();
+    Vis_ErrMask_Val = Vision_GetErrMask();
 
 
     Gray_Choice_Val = BSP_Gray_Choice();
+    Gray_OnLine_Val = (Gray_Check[2] && !Gray_Check[0] && !Gray_Check[4]) ? 1 : 0;
     Gray_Bits_Val = 0;
     for (int i = 0; i < 5; i++) {
         if (Gray_Check[i]) {
@@ -247,22 +440,57 @@ void Tracking_Motion(void) {
     Gray_Turn_Count_Val = BSP_Gray_TurnCountGet();
     BSP_Rc_Task();
     Servo_Task();                     /* 舵机指令队列 */
-#if CFG_SERVO_SWEEP_TEST
-    {   /* 自检：1 号 30°/150° 来回摆，确认通路 */
-
-    }
-#endif
     RcLinkData_t rc = BSP_Rc_Get();
     Rc_Alive_Val = (int)rc.alive;
     Rc_Mode_Val = (int)rc.mode;
     Rc_Frames_Val = rc.frames;
     Rc_CrcErr_Val = rc.crc_err;
+    Rc_Keys_Val = (int)rc.keys;
+    Rc_Vx_Val = (int)rc.vx;
+    Rc_Vy_Val = (int)rc.vy;
+    Rc_W_Val  = (int)rc.w;
+    Rc_Arm_Val = (int)rc.arm;
     uint8_t rc_mode = Rc_EffectiveMode(rc);
 #if CFG_VISION_DEBUG
     rc_mode = RC_MODE_STANDBY;        /* 台架模式：不看遥控，只跟红绿灯 */
 #endif
+    Side_Key_Update(rc, rc_mode);
     static uint8_t s_prev_rc_mode = RC_MODE_AUTO;
     static uint32_t s_route_t0 = 0;
+
+    /* 右摇杆左右控 1 号舵机：与运动模式无关，遥控在线即生效；死区内保持位置。 */
+    Servo_Cmd_En_Val = (rc.alive != 0u) ? 1 : 0;
+    if (rc.alive != 0u &&
+        (rc.vy > CFG_SERVO_STICK_DEAD || rc.vy < -CFG_SERVO_STICK_DEAD)) {
+        float f = (float)rc.vy / (float)CFG_RC_STICK_MAX;
+        Servo_Cmd_Angle_Val = CFG_SERVO_ANGLE_MIN +
+                              (f + 1.0f) * 0.5f * (CFG_SERVO_ANGLE_MAX - CFG_SERVO_ANGLE_MIN);
+        static uint32_t s_servo_send_next = 0u;
+        uint32_t now = HAL_GetTick();
+        if ((int32_t)(now - s_servo_send_next) >= 0) {
+            s_servo_send_next = now + CFG_SERVO_SEND_MS;
+            (void)Servo_SetAngle(CFG_SERVO_CTRL_ID,
+                                 Servo_Cmd_Angle_Val, CFG_SERVO_MOVE_MS);
+        }
+    }
+
+    /* 右摇杆上下控 2 号舵机：与运动模式无关，遥控在线即生效；死区内保持位置。 */
+    if (rc.alive != 0u &&
+        (rc.arm > CFG_SERVO2_STICK_DEAD || rc.arm < -CFG_SERVO2_STICK_DEAD)) {
+        float f = (float)rc.arm / (float)CFG_RC_STICK_MAX;
+        Servo2_Cmd_Angle_Val = CFG_SERVO2_ANGLE_MIN +
+                               (f + 1.0f) * 0.5f * (CFG_SERVO2_ANGLE_MAX - CFG_SERVO2_ANGLE_MIN);
+        static uint32_t s_servo2_send_next = 0u;
+        uint32_t now = HAL_GetTick();
+        if ((int32_t)(now - s_servo2_send_next) >= 0) {
+            s_servo2_send_next = now + CFG_SERVO2_SEND_MS;
+            (void)Servo_SetAngle(CFG_SERVO2_ID,
+                                 Servo2_Cmd_Angle_Val, CFG_SERVO2_MOVE_MS);
+        }
+    }
+    Servo_Key_Probe(rc);
+    Servo3_Key_Spin(rc);
+    Servo4_Key_Spin(rc);
 
     BodyVel_t target = { 0.0f, 0.0f, 0.0f };
     uint8_t light_hold = 0;
@@ -270,7 +498,9 @@ void Tracking_Motion(void) {
         if (s_prev_rc_mode != RC_MODE_AUTO) {
             Task_Init(CFG_LINE_VX, CFG_TURN_WZ, CFG_TURN_TIME_S, CFG_TURN_TIMEOUT_S);
             s_route_t0 = HAL_GetTick();
-            Route_Src_Val = 0;          /* 每次进自动都重新选路 */
+            if (Route_Src_Val != 0) {
+                Task_SetRoute((uint8_t)choose_way);   /* 路线已确定：直接沿用，不再等号码牌 */
+            }
         }
         uint8_t route_wait = 0;
         if (CFG_VISION_ROUTE_ENABLE != 0 && Route_Src_Val == 0) {
@@ -317,12 +547,35 @@ void Tracking_Motion(void) {
     s_prev_rc_mode = rc_mode;
 
     Task_State_Val = (int)Task_GetState();
+
+    /* 起转的那一拍，把 4 路速度环的积分 + 反馈滤波全清掉。
+     * 上一拍还在 +62rpm（积分是正的），下一拍要求某两路 -78rpm，
+     * 不清积分的话 PID 输出还是正的，会被下面的方向钳位卡在 0，
+     * 反向那两路要等积分泄掉才出力 —— 表现就是"一边前进一边转"，
+     * 转不到中心，而是绕着另一侧画弧。 */
+    {
+        static int s_prev_motion_state = 0;
+        int st = (int)Task_GetState();
+        int was_turn = (s_prev_motion_state == (int)TASK_TURN_LEFT ||
+                        s_prev_motion_state == (int)TASK_TURN_RIGHT);
+        int is_turn  = (st == (int)TASK_TURN_LEFT || st == (int)TASK_TURN_RIGHT);
+
+        if (is_turn && !was_turn) {
+            for (int i = 0; i < MECANUM_WHEEL_COUNT; i++) {
+                PID_Reset(i);
+                LPF_Reset(&s_speed_lpf[i]);
+            }
+        }
+        s_prev_motion_state = st;
+    }
     Task_Phase_Val = (int)Task_GetPhase();
+    Task_Phase_Ms_Val = (int)Task_GetPhaseMs();
+    Light_Armed_Val = (int)Task_GetLightArmed();
     Route_Val = (int)Task_GetRoute();
     Gray_Circle_State_Val = (int)Task_GetCircleState();
     BodyVel_t cmd;
     VelRamp_Update(&s_vel_ramp, &target, CFG_CTRL_DT, &cmd);
-    Mecanum_InverseLimited(cmd.vx, cmd.vy, cmd.wz, CFG_WHEEL_MAX_RPM, wheel_rpm);
+    Mecanum_InverseLimited(cmd.vx, cmd.vy, cmd.wz * CFG_WZ_SIGN, CFG_WHEEL_MAX_RPM, wheel_rpm);
 
     for (int i = 0; i < MECANUM_WHEEL_COUNT; i++) {
         BSP_MotorId_t mid = (BSP_MotorId_t)s_wheel_to_motor[i];
@@ -334,6 +587,41 @@ void Tracking_Motion(void) {
 
         Output[mid] = out;      /* 和 Motor_Speed[] 一样按电机号排，方便对照 */
         BSP_Motor_SetDuty(mid, out);
+    }
+
+    /* 换边点动反馈：待机时目标速度为零，这里直接覆盖占空比，不干扰循迹。
+     * 用"点几下"编码方位：红方 1 下，蓝方 2 下，不必去分辨是哪个轮子在转。 */
+    if (s_side_fb_on != 0u || s_side_fb_left > 0u) {
+        if (s_side_fb_ms > CFG_CTRL_MS) {
+            s_side_fb_ms = (uint16_t)(s_side_fb_ms - CFG_CTRL_MS);
+        } else {
+            s_side_fb_ms = 0;
+            if (s_side_fb_on != 0u) {              /* 这一下转完 */
+                s_side_fb_on = 0;
+                if (s_side_fb_left > 0u) {
+                    s_side_fb_left--;
+                }
+                if (s_side_fb_left > 0u) {
+                    s_side_fb_ms = CFG_SIDE_FB_GAP_MS;
+                }
+            } else {                               /* 停顿结束，开始下一下 */
+                s_side_fb_on = 1;
+                s_side_fb_ms = CFG_SIDE_FB_MS;
+            }
+        }
+
+        for (int i = 0; i < MECANUM_WHEEL_COUNT; i++) {
+            BSP_MotorId_t mid = (BSP_MotorId_t)s_wheel_to_motor[i];
+            float out = ((i == (int)s_side_fb_wheel) && (s_side_fb_on != 0u)) ? CFG_SIDE_FB_DUTY : 0.0f;
+            Output[mid] = out;
+            BSP_Motor_SetDuty(mid, out);
+        }
+
+        if (s_side_fb_on == 0u && s_side_fb_left == 0u) {
+            for (int i = 0; i < MECANUM_WHEEL_COUNT; i++) {
+                PID_Reset(i);   /* 点动期间转速反馈会进积分，结束清一次 */
+            }
+        }
     }
 }
 

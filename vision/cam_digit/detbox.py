@@ -1,10 +1,7 @@
-# detbox.py - 找牌：有检测模型（YOLO）就用模型，没有或没检出才退回点阵规则
-#
-# 用法：DET=/root/models/board/model_board.mud python3 web_test.py
-#       DET_CONF 默认 0.35，调高更保守。
-#
-# 返回 (box, info)，和 signlock.detect 完全一致：
-#   box  = (x, y, side)  正方形框，下游按 box[2] 取边长
+# yolo找号码牌
+# 用法：DET=/root/models/335220 python3 web_test.py
+#       DET_CONF 默认 0.35
+#   box  = (x, y, side)  正方形框（下游按 box[2] 取边长）
 #   info = {"dots", "w", "h", "how", "score"}
 import os
 
@@ -15,6 +12,7 @@ DET_CONF = float(os.environ.get("DET_CONF", "0.35"))
 
 _det = None
 _tried = False
+_miss = 0
 
 
 def _load():
@@ -23,11 +21,13 @@ def _load():
         return _det
     _tried = True
     try:
-        import nn
+        try:
+            from maix import nn          # MaixPy 4.x 的正确写法
+        except Exception:
+            import nn                    # 老版本 MaixPy 才有顶层 nn
     except Exception as exc:
         print("detbox: 没有 nn 模块，只能在相机上跑检测（%s）" % exc)
         return None
-    # MaixPy 里 YOLO11 和 YOLOv5 是两个类，板子自带两种模型，先试 YOLO11
     for name in ("YOLO11", "YOLOv5"):
         cls = getattr(nn, name, None)
         if cls is None:
@@ -42,6 +42,7 @@ def _load():
 
 
 def detect(img):
+    global _miss
     det = _load() if DET else None
     if det is not None:
         try:
@@ -49,6 +50,16 @@ def detect(img):
         except Exception as exc:
             print("detbox: detect 异常 %s" % exc)
             objs = []
+
+        if not objs:
+            # 别刷屏：每 40 次空检打一行，方便判断是"模型没认出来"还是"没跑"
+            _miss += 1
+            if _miss % 40 == 1:
+                print("detbox: 本轮 0 框（conf=%.2f，累计空检 %d）" % (DET_CONF, _miss), flush=True)
+        else:
+            _miss = 0
+
+        # 取分数最高
         best = None
         for o in objs:
             try:
@@ -56,9 +67,10 @@ def detect(img):
                     best = o
             except Exception:
                 continue
+
         if best is not None:
             bw, bh = int(best.w), int(best.h)
-            side = int(max(bw, bh) * 1.15)
+            side = int(max(bw, bh) * 1.15)   # 和点阵框一样留 15% 余量
             side = max(8, min(side, min(img.width(), img.height())))
             x = int(best.x + bw / 2.0 - side / 2.0)
             y = int(best.y + bh / 2.0 - side / 2.0)
