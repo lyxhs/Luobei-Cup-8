@@ -73,6 +73,16 @@ volatile int Rc_Vx_Val = 0;                /* 摇杆原始 -1000~1000（诊断�
 volatile int Rc_Vy_Val = 0;
 volatile int Rc_W_Val = 0;
 
+/* 摇杆控舵机观测口 */
+volatile float Servo_Cmd_Angle_Val = 135.0f;  /* 右摇杆换算出的舵机目标角度，初值与上电角度一致 */
+volatile int   Servo_Cmd_En_Val    = 0;       /* 1=遥控在线，允许摇杆控舵机 */
+
+/* 舵机上电扫描结果观测口（临时，确认 ID 用） */
+volatile int Servo_Boot_Found_Val = 0;        /* found_mask：bitN=1 表示 N 号在线 */
+volatile int Servo_Boot_Fixed_Val = 0;        /* id_fixed：自动改成几号，0=没改 */
+volatile int Servo_Boot_Rx_Val    = 0;        /* rx_bytes：扫描收到字节数，0=通信不通 */
+volatile int Servo_Ctrl_Id_Val    = 0;        /* 摇杆控制的舵机 ID，取扫描到的在线 ID */
+
 /* BMI088 观测口 */
 volatile float Imu_Gz_Val = 0.0f;          /* Z 轴角速度 度/秒（已减零偏） */
 volatile float Imu_Angle_Val = 0.0f;       /* Z 轴连续积分角度 度（调试用，看转动前后差值） */
@@ -158,9 +168,25 @@ void Motor_Init(void) {
     Imu_AccId_Val = (int)imu_id.acc_id;
     Imu_GyrId_Val = (int)imu_id.gyro_id;
 
-    Servo_Init();                     /* 探测舵机 ID 1~4 并读模式 */
-    Servo_SetAngle(2u,135.0f,2000);
-    //Servo_SetAngle(4u,135.0f,2000);
+    /* 舵机上电要数秒自检（闪蓝光→常亮才算就绪），太早扫描会全部落空。
+     * 这里最多等 3 轮×3s，扫到在线舵机即停；Servo_Init 内部会把出厂 0 号自动编号。 */
+    for (uint8_t attempt = 0u; attempt < 3u; attempt++) {
+        HAL_Delay(3000);
+        Servo_Init();                 /* 扫描 ID 0~7、出厂 0 号自动改号、读 1~4 模式 */
+        ServoState_t sv = Servo_Get();
+        if (sv.found_mask != 0u) {
+            Servo_Boot_Found_Val = (int)sv.found_mask;
+            Servo_Boot_Fixed_Val = (int)sv.id_fixed;
+            Servo_Boot_Rx_Val    = (int)sv.rx_bytes;
+            for (uint8_t i = 1u; i <= SERVO_ID_MAX; i++) {   /* 取第一个在线 ID 作为控制目标 */
+                if ((sv.found_mask & (uint16_t)(1u << i)) != 0u) {
+                    Servo_Ctrl_Id_Val = (int)i;
+                    break;
+                }
+            }
+            break;                    /* 已扫到，不再等 */
+        }
+    }
 }
 
 void Motor_Running(void) {
@@ -338,8 +364,37 @@ void Tracking_Motion(void) {
     BSP_Rc_Task();
     Servo_Task();                     /* 舵机指令队列 */
 #if CFG_SERVO_SWEEP_TEST
-    {   /* 自检：1 号 30°/150° 来回摆，确认通路 */
+    {   /* 上电验证（临时）：对扫描到的在线舵机 90°/150° 往复摆两次，
+     * 肉眼确认 ID 已锁定、PA2 通路正常。验证后把 CFG_SERVO_SWEEP_TEST 改 0。 */
+        static uint32_t s_t0   = 0u;
+        static uint32_t s_next = 0u;
+        static uint8_t  s_hi   = 0u;
+        static uint8_t  s_cnt  = 0u;
+        uint32_t now = HAL_GetTick();
 
+        if (s_t0 == 0u) {
+            s_t0 = now;
+            s_next = now;
+        }
+        /* 上电先等 1s，再摆 4 次（约 4s），之后停止不再动 */
+        if (Servo_Ctrl_Id_Val > 0 && s_cnt < 4u &&
+            (int32_t)(now - s_t0) >= 1000 &&
+            (int32_t)(now - s_next) >= 0) {
+            s_next = now + 900u;
+            s_hi ^= 1u;
+            s_cnt++;
+            char cmd[16] = "#000P0900T600!";
+            uint8_t id = (uint8_t)Servo_Ctrl_Id_Val;
+            cmd[1] = (char)('0' + (id / 100u) % 10u);
+            cmd[2] = (char)('0' + (id / 10u) % 10u);
+            cmd[3] = (char)('0' + (id % 10u));
+            uint16_t pos = s_hi ? 1500u : 900u;
+            cmd[5] = (char)('0' + (pos / 1000u) % 10u);
+            cmd[6] = (char)('0' + (pos / 100u) % 10u);
+            cmd[7] = (char)('0' + (pos / 10u) % 10u);
+            cmd[8] = (char)('0' + (pos % 10u));
+            (void)Servo_Raw(cmd);
+        }
     }
 #endif
     RcLinkData_t rc = BSP_Rc_Get();
@@ -358,6 +413,23 @@ void Tracking_Motion(void) {
     Side_Key_Update(rc, rc_mode);
     static uint8_t s_prev_rc_mode = RC_MODE_AUTO;
     static uint32_t s_route_t0 = 0;
+
+    /* 右摇杆左右控舵机：与车的运动模式无关，只要遥控在线且有在线舵机即可控。
+     * 死区内保持，出死区才按周期下发目标角度。目标 ID 用上电扫描到的在线 ID。 */
+    Servo_Cmd_En_Val = (rc.alive != 0u && Servo_Ctrl_Id_Val > 0) ? 1 : 0;
+    if (rc.alive != 0u && Servo_Ctrl_Id_Val > 0 &&
+        (rc.vy > CFG_SERVO_STICK_DEAD || rc.vy < -CFG_SERVO_STICK_DEAD)) {
+        float f = (float)rc.vy / (float)CFG_RC_STICK_MAX;
+        Servo_Cmd_Angle_Val = CFG_SERVO_ANGLE_MIN +
+                              (f + 1.0f) * 0.5f * (CFG_SERVO_ANGLE_MAX - CFG_SERVO_ANGLE_MIN);
+        static uint32_t s_servo_send_next = 0u;
+        uint32_t now = HAL_GetTick();
+        if ((int32_t)(now - s_servo_send_next) >= 0) {
+            s_servo_send_next = now + CFG_SERVO_SEND_MS;
+            (void)Servo_SetAngle((uint8_t)Servo_Ctrl_Id_Val,
+                                 Servo_Cmd_Angle_Val, CFG_SERVO_MOVE_MS);
+        }
+    }
 
     BodyVel_t target = { 0.0f, 0.0f, 0.0f };
     uint8_t light_hold = 0;

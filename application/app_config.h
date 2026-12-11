@@ -148,7 +148,15 @@
 #define CFG_VISION_DEBUG_VX       0.12f   /* 台架绿灯前进速度 m/s */
 
 /* ==================== 13. 舵机（bsp_servo）==================== */
-#define CFG_SERVO_SWEEP_TEST      1       /* 1 = 1 号舵机 30°/150° 来回摆，自检用；接入机构后改 0 */
+#define CFG_SERVO_SWEEP_TEST      1       /* 1 = 上电验证：扫描到的在线舵机 90°/150° 摆 4 次；验证后改 0 */
+
+/* 右摇杆左右(rc.vy)控舵机：位置跟随，摇杆推哪舵机去哪，回中保持不动 */
+#define CFG_SERVO_CTRL_ID         2u      /* 已废弃：控制 ID 改为上电扫描到的在线 ID（Servo_Ctrl_Id_Val） */
+#define CFG_SERVO_ANGLE_MIN       30.0f   /* vy=-1000（右推）对应角度 */
+#define CFG_SERVO_ANGLE_MAX       150.0f  /* vy=+1000（左推）对应角度 */
+#define CFG_SERVO_STICK_DEAD      60      /* 回中死区，|vy|小于此值保持上次角度不重复发 */
+#define CFG_SERVO_SEND_MS         120     /* 角度指令下发周期 ms，避免总线拥塞 */
+#define CFG_SERVO_MOVE_MS         200     /* 舵机转到目标角度的用时 ms */
 
 /* ==================== 14. 场地方位（红蓝方）==================== */
 /* 红方：建筑区在左、中轴线在右；蓝方完全镜像。比赛抽签后现场设定。
