@@ -389,7 +389,7 @@ int Servo_SetMode(uint8_t id, uint8_t mode)
 /* 改 ID：总线上只能接要改的那一个舵机。from 传 0 即出厂 ID */
 int Servo_SetId(uint8_t from, uint8_t to)
 {
-    if (from > SERVO_SCAN_MAX || to < 1u || to > SERVO_ID_MAX) {
+    if (from > SERVO_ID_MAX || to < 1u || to > SERVO_ID_MAX) {
         Servo_State.last_err = 4u;
         return -1;
     }
@@ -462,63 +462,6 @@ int Servo_Raw(const char *cmd)
 }
 
 /* ---------------- 初始化 ---------------- */
-/* 阻塞发一条并抓回复，只在上电探测用 */
-static uint8_t blocking_cmd(const char *cmd, uint8_t id, char *out, uint8_t cap, uint32_t to_ms)
-{
-    uint8_t n = (uint8_t)strlen(cmd);
-    char raw[40];
-    uint8_t rn = 0;
-
-    rx_flush();
-    line_tx();
-    if (HAL_UART_Transmit(&huart2, (uint8_t *)cmd, n, 20u) != HAL_OK) {
-        line_idle();
-        Servo_State.last_err = 3u;
-        return 0u;
-    }
-    line_idle();
-
-    uint32_t t0 = HAL_GetTick();
-    while ((HAL_GetTick() - t0) < to_ms) {               /* 收满窗口再解析 */
-        uint32_t sr = huart2.Instance->SR;
-        if ((sr & (USART_SR_RXNE | USART_SR_ORE)) != 0u) {
-            uint8_t b = (uint8_t)(huart2.Instance->DR & 0xFFu);
-            if ((sr & USART_SR_RXNE) != 0u && rn < (uint8_t)sizeof(raw)) {
-                raw[rn++] = (char)b;
-            }
-        }
-    }
-
-    Servo_State.rx_bytes = (uint16_t)(Servo_State.rx_bytes + rn);
-    if (id <= SERVO_SCAN_MAX) {
-        Servo_State.probe_len[id] = rn;
-    }
-
-    uint8_t skip = 0u;
-    if (rn >= n && memcmp(raw, cmd, n) == 0) skip = n;
-
-    if (!extract_frame(raw, rn, skip, out, cap)) {
-        Servo_State.timeouts++;
-        return 0u;
-    }
-    if (id <= SERVO_SCAN_MAX) {
-        Servo_State.found_mask |= (uint16_t)(1u << id);
-    }
-    return 1u;
-}
-
-/* 扫 0~7 号，把有应答的 ID 记进 found_mask / probe_len */
-static void scan_ids(void)
-{
-    char cmd[12];
-    char fr[24];
-
-    for (uint8_t id = 0u; id <= SERVO_SCAN_MAX; id++) {
-        build_read(cmd, id, "RAD");
-        (void)blocking_cmd(cmd, id, fr, sizeof(fr), SERVO_RX_TIMEOUT_MS);
-    }
-}
-
 void Servo_Init(void)
 {
     memset(&Servo_State, 0, sizeof(Servo_State));
@@ -526,56 +469,13 @@ void Servo_Init(void)
     s_qt = 0u;
     s_qn = 0u;
     s_state = SERVO_ST_IDLE;
+    s_expect = 0u;
+    s_is_pmod = 0u;
+    s_deadline = 0u;
+    s_hold_until = 0u;
     s_rx_len = 0u;
     s_sent_len = 0u;
 
     line_idle();
     HAL_Delay(5);
-
-    char cmd[12];
-    char fr[24];
-
-    scan_ids();
-
-    /* 扫到 0 号（出厂 ID）→ 自动补到 1~4 里最小的空位，直接编号 */
-    if ((Servo_State.found_mask & (uint16_t)0x0001u) != 0u) {
-        uint8_t free_id = 0u;
-        for (uint8_t id = 1u; id <= SERVO_ID_MAX; id++) {
-            if ((Servo_State.found_mask & (uint16_t)(1u << id)) == 0u) {
-                free_id = id;
-                break;
-            }
-        }
-        if (free_id != 0u) {
-            cmd[0] = '#';
-            put_u3(cmd + 1, 0u);
-            cmd[4] = 'P';
-            cmd[5] = 'I';
-            cmd[6] = 'D';
-            put_u3(cmd + 7, free_id);
-            cmd[10] = '!';
-            cmd[11] = '\0';
-            (void)blocking_cmd(cmd, 0xFFu, fr, sizeof(fr), 60u);  /* 0xFF = 不计入扫描表 */
-            HAL_Delay(100);                                      /* 等 ID 写进舵机内部 Flash */
-            Servo_State.found_mask = 0u;
-            scan_ids();
-            /* 写成功才记下编号；还扫到 0 号说明没写进去 */
-            if ((Servo_State.found_mask & (uint16_t)(1u << free_id)) != 0u) {
-                Servo_State.id_fixed = free_id;
-            }
-        } else {
-            Servo_State.last_err = 4u;                           /* 1~4 已占满，0 号无处安放 */
-        }
-    }
-
-    /* 1~4 号有应答的，再读一次模式 */
-    for (uint8_t id = 1u; id <= SERVO_ID_MAX; id++) {
-        if ((Servo_State.found_mask & (uint16_t)(1u << id)) == 0u) {
-            continue;
-        }
-        build_read(cmd, id, "MOD");
-        if (blocking_cmd(cmd, id, fr, sizeof(fr), SERVO_RX_TIMEOUT_MS)) {
-            parse_frame(fr);
-        }
-    }
 }
