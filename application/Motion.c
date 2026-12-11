@@ -126,6 +126,8 @@ void Motor_Init(void) {
     BSP_Gray_Init();
     Task_SetSide(CFG_TEAM_SIDE_DEFAULT);
     Team_Side_Val = (int)Task_GetSide();
+    /* 权重表是为蓝方调的；红方镜像使用（位置对调，正负号不变） */
+    BSP_Gray_SetWeightMirror((CFG_TEAM_SIDE_DEFAULT == 0) ? 1U : 0U);
 
     for (int i = 0; i < 4; i++) {
         BSP_Motor_SetDriveInvert(i, ((CFG_DRIVE_INVERT_MASK >> i) & 1U) != 0U);
@@ -260,6 +262,8 @@ static void Side_Key_Update(RcLinkData_t rc, uint8_t rc_mode) {
     side = (Task_GetSide() == 0u) ? 1u : 0u;
     Task_SetSide(side);
     Team_Side_Val = (int)side;
+    /* 权重表跟随方位：红方(0)镜像，蓝方(1)用原表 */
+    BSP_Gray_SetWeightMirror((side == 0u) ? 1U : 0U);
     Side_Key_Cnt_Val++;
 
     /* 镜像变了，循迹状态机从选路阶段重来，并重新等号码牌 */

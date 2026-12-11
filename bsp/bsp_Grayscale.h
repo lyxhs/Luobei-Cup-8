@@ -42,6 +42,10 @@ GrayCirclePattern_t BSP_Gray_CirclePattern(void);
 /* 中间 3 路（S1/S2/S3）压黑：2 号路末尾的分段标记 */
 int BSP_Gray_MidThree(void);
 
+/* 红蓝方切换：1 = 权重表按镜像使用（红方），0 = 原表（蓝方，默认）。
+ * 镜像只对调左右位置，符号约定（最右为正、最左为负）保持不变。 */
+void BSP_Gray_SetWeightMirror(uint8_t on);
+
 void BSP_Gray_TurnCountAdd(void);
 int  BSP_Gray_TurnCountGet(void);
 void BSP_Gray_TurnCountClear(void);

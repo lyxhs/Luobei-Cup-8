@@ -7,6 +7,7 @@
 
 int Gray_Check[5];
 static int s_turn_count = 0;
+static uint8_t s_weight_mirror = 0U;   /* 1 = 权重表按镜像使用（红方） */
 
 static float Weight[5];
 
@@ -90,7 +91,10 @@ float BSP_Gray_Weight(GrayWeightMode_t mode) {
     int   n = 0;
     for (int i = 0; i < 5; i++) {
         if (Gray_Check[i]) {
-            w += tbl[i];
+            /* 红方（镜像）：把表左右对调，但保持"最右为正、最左为负"的符号约定。
+             * 表是按蓝方调的（右偏），直接翻转下标会把符号也翻掉 → 循迹方向反，
+             * 所以用 -tbl[4-i]：位置镜像、正负号仍由下标决定。 */
+            w += (s_weight_mirror != 0U) ? (-tbl[4 - i]) : tbl[i];
             n++;
         }
     }
@@ -98,6 +102,11 @@ float BSP_Gray_Weight(GrayWeightMode_t mode) {
         return 0;
     }
     return w / (float)n;
+}
+
+/* 红蓝方切换时由应用层调用：1 = 镜像权重表（红方） */
+void BSP_Gray_SetWeightMirror(uint8_t on) {
+    s_weight_mirror = (on != 0U) ? 1U : 0U;
 }
 
 void BSP_Gray_TurnCountAdd(void) {

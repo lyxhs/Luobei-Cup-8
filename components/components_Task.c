@@ -461,17 +461,17 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
         }
 
         if (s_mission_cfg.route == 1U) {
-            /* 横线尽头：看到"中间三路黑"或"线往左拐"就右转一个角度进圆。
-             * 这里用物理图案 gray（不再过红蓝镜像），方向也写死为右转，
-             * 和现场实测一致；换回红方时如果要镜像，把 gray 换回 mgray。 */
-            if (gray == TaskGray_TurnLeft || BSP_Gray_MidThree()) {
+            /* 横线尽头进圆：判据用镜像后的 mgray，转向用 Task_MirrorLeft。
+             * 蓝方（s_route_side=1）：检测到物理"左拐"→ 右转；
+             * 红方（s_route_side=0）：检测到物理"右拐"→ 左转。 */
+            if (mgray == TaskGray_TurnLeft || BSP_Gray_MidThree()) {
                 if (s_phase_cnt < 65535U) { s_phase_cnt++; }
             } else {
                 s_phase_cnt = 0U;
             }
             if (s_phase_cnt >= s_mission_cfg.confirm_n) {
                 s_phase_cnt = 0U;
-                Task_StartTurnEx(0, 0.3f, 1.0f, 0);   /* 0 = 右转，默认 60 拍延时 */
+                Task_StartTurnEx(Task_MirrorLeft(1), 0.3f, 1.0f, 0);   /* 蓝右 / 红左 */
                 s_phase = TASK_PHASE_CIRCLE;
                 s_phase_ms = 0U;
                 s_light_armed = 1U;
@@ -485,8 +485,9 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
             }
             if (s_phase_cnt >= s_mission_cfg.confirm_n) {
                 s_phase_cnt = 0U;
-                /* 3 号路"进圆之前的交汇点"这一次转向用 90 拍延时 */
-                Task_StartTurnEx(1, 1.35f, 1.1f, TASK_TURN_DELAY_N_ROUTE3);
+                /* 3 号路"进圆之前的交汇点"这一次转向用 75 拍延时。
+                 * 蓝方左转；红方检测到物理"右拐"→ 右转。 */
+                Task_StartTurnEx(Task_MirrorLeft(0), 1.35f, 1.1f, TASK_TURN_DELAY_N_ROUTE3);
                 s_phase = TASK_PHASE_CIRCLE;
                 s_phase_ms = 0U;
                 s_light_armed = 1U;
