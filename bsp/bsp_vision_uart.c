@@ -24,6 +24,7 @@
 extern UART_HandleTypeDef VIS_HANDLE;
 
 #define VIS_MAX_DATA   8U      /* 单帧 DATA 上限，超了当非法帧丢弃 */
+#define VIS_CMD_START  0x21U   /* 板子 -> 视觉：开始识别，1 字节 0x01 */
 #define VIS_CMD_LIGHT  0x22U   /* 红绿灯：1 字节 0无 1红 2绿 3黄 */
 #define VIS_CMD_ROUTE  0x23U   /* 号码牌路线：1 字节 1~3 */
 
@@ -43,11 +44,25 @@ static volatile uint32_t s_last_tick = 0;  /* 最近一帧时刻 */
 static volatile uint32_t s_irq_cnt = 0;    /* 进中断次数（诊断） */
 static volatile uint32_t s_err_mask = 0;   /* PE/FE/NE/ORE 累计（诊断） */
 
+static uint8_t  s_start_frame[6];          /* 发往视觉的 start 帧（CRC 在 Init 里算） */
+static uint32_t s_start_cnt = 0;           /* 已发出 start 帧数 */
+static uint32_t s_start_next = 0;          /* 下一帧 start 的时刻（HAL_GetTick） */
+
 /* CRC8 单字节推进（多项式 0x07） */
 static uint8_t Vision_Crc8Byte(uint8_t c, uint8_t b) {
   c ^= b;
   for (uint8_t i = 0; i < 8u; i++) {
     c = (c & 0x80u) ? (uint8_t)((uint8_t)(c << 1) ^ 0x07u) : (uint8_t)(c << 1);
+  }
+  return c;
+}
+
+/* 对一段字节算 CRC8，初值 0x00 */
+static uint8_t Vision_Crc8Buf(const uint8_t *buf, uint8_t n) {
+  uint8_t c = 0x00u;
+
+  while (n--) {
+    c = Vision_Crc8Byte(c, *buf++);
   }
   return c;
 }
@@ -98,6 +113,17 @@ void VisionUart_Init(void) {
   s_irq_cnt = 0;
   s_err_mask = 0;
 
+  /* start 帧：AA 55 01 21 01 D7。
+   * CRC 用同一份 Vision_Crc8Byte 现算，避免手抄常量抄错（应为 0xD7）。 */
+  s_start_frame[0] = 0xAAu;
+  s_start_frame[1] = 0x55u;
+  s_start_frame[2] = 0x01u;            /* LEN：1 字节 DATA */
+  s_start_frame[3] = VIS_CMD_START;
+  s_start_frame[4] = 0x01u;            /* 0x01 = 开始识别 */
+  s_start_frame[5] = Vision_Crc8Buf(&s_start_frame[2], 3u);
+  s_start_cnt = 0;
+  s_start_next = HAL_GetTick();        /* 第一次 Vision_Task 立刻发 */
+
   /* CubeMX 里两路波特率可能不一致，这里统一按相机设置 */
   VIS_HANDLE.Init.BaudRate = 115200;
   (void)HAL_UART_Init(&VIS_HANDLE);
@@ -105,6 +131,39 @@ void VisionUart_Init(void) {
   HAL_NVIC_SetPriority(VIS_IRQn, 5, 0);
   HAL_NVIC_EnableIRQ(VIS_IRQn);
   HAL_UART_Receive_IT(&VIS_HANDLE, &s_rx_byte, 1);
+}
+
+/* 直接写 DR 发一串字节（不碰 HAL 的 gState / Lock，见头文件说明）。
+ * 6 字节 @115200 约 0.52ms，按 200ms 周期发，占用可以忽略。
+ * guard 是防呆：TX 时钟/引脚没起来时 TXE 永远不置位，不能让主循环卡死。 */
+static void Vision_WriteRaw(const uint8_t *buf, uint8_t n) {
+  for (uint8_t i = 0; i < n; i++) {
+    uint32_t guard = 0u;
+    while (__HAL_UART_GET_FLAG(&VIS_HANDLE, UART_FLAG_TXE) == RESET) {
+      if (++guard >= 50000u) {
+        return;
+      }
+    }
+    VIS_HANDLE.Instance->DR = (uint16_t)buf[i];
+  }
+}
+
+void Vision_Task(void) {
+#if (CFG_VISION_START_ENABLE != 0) && (CFG_VISION_START_PERIOD_MS > 0)
+  uint32_t now = HAL_GetTick();
+
+  if ((int32_t)(now - s_start_next) >= 0) {
+    s_start_next = now + (uint32_t)CFG_VISION_START_PERIOD_MS;
+    Vision_WriteRaw(s_start_frame, (uint8_t)sizeof(s_start_frame));
+    if (s_start_cnt < 0xFFFFFFFFu) {
+      s_start_cnt++;
+    }
+  }
+#endif
+}
+
+uint32_t Vision_GetStartCount(void) {
+  return s_start_cnt;
 }
 
 /* 串口收到 1 字节时由 HAL 调用 */

@@ -111,7 +111,7 @@
 /* ==================== 10. 路线选择（任务阶段机）==================== */
 /* 路线号 1=左边通道 2=中间直行 3=右边通道（红方；蓝方整体镜像） */
 #define CFG_ROUTE_CONFIRM_N  3    /* 标记确认拍数（10ms/拍），防压线抖动误判 */
-#define CFG_ROUTE_DEFAULT    3    /* 当前固定走 3 号路（1左 2直 3右，红方视角） */
+#define CFG_ROUTE_DEFAULT    2    /* 当前固定走 2 号路（1左 2直 3右，红方视角） */
 #define CFG_ROUTE_WAIT_MS    3000 /* 发车后最多等号码牌多久，超时按回退路线走 */
 #define CFG_ROUTE_RUN_GUARD_MS 5000 /* 选路（拐上横线）之后多久内禁止判交汇点，0=不封锁 */
 #define CFG_FINISH_VX        0.2f /* 出圈再转完直角弯后巡航的速度 m/s，0=不提速
@@ -136,10 +136,14 @@
 #define CFG_VISION_ON_UART5       1
 
 /* ==================== 12. 视觉（红绿灯 + 号码牌）==================== */
-/* 视觉每帧 3 字节：0xAA 数据 0x55；颜色 1红 2绿 3黄 0灭，数字 1~9 */
-/* 当前固定走 1 号路：关掉号码牌选路，发车直接按 CFG_ROUTE_DEFAULT 走，
- * 也不再等那 3 秒。红绿灯闸门不受影响（那是下面的 CFG_VISION_LIGHT_ENABLE）。 */
-#define CFG_VISION_ROUTE_ENABLE   0       /* 1 = 用号码牌数字自动选路；0 = 只用 CFG_ROUTE_DEFAULT */
+/* 双向同一套帧：AA 55 LEN CMD DATA CRC8（poly 0x07，只算 LEN+CMD+DATA）。
+ *   板子发 start ： AA 55 01 21 01 D7
+ *   视觉发灯色  ： CMD 0x22，00无 01红 02绿 03黄
+ *   视觉发路线  ： CMD 0x23，01/02/03，未识别 00 */
+#define CFG_VISION_START_ENABLE     1     /* 1 = 持续向视觉发 start 帧；0 = 不发 */
+#define CFG_VISION_START_PERIOD_MS  200   /* start 帧周期 ms（视觉回帧是 500ms 一帧） */
+/* 1 = 用号码牌数字自动选路（等不到就按 CFG_ROUTE_DEFAULT 走），0 = 只用默认路线 */
+#define CFG_VISION_ROUTE_ENABLE   1
 #define CFG_VISION_DIGIT_STABLE_MS 200    /* 数字保持不变多久才认 */
 #define CFG_VISION_COLOR_STABLE_MS 250    /* 颜色保持不变多久才认（防单帧误判） */
 #define CFG_VISION_ALIVE_MS       1500    /* 多久没收到帧就认为视觉掉线（仅观测） */

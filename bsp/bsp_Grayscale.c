@@ -13,7 +13,7 @@ static float Weight[5];
 
 static const float s_weight_circle_ls[5] = { 2.0f, 1.7f, 0.0f, -1.2f, -1.0f };
 static const float s_weight_circle[5]    = { 4.5f, 3.0f,  0.0f, -1.0f,   -1.0f };
-static const float s_weight_circle_after[5]    = { 2.0f, 2.0f,  0.0f, -2.0f,-2.0f };
+static const float s_weight_circle_after[5]    = { 2.5f, 2.0f,  0.0f, -2.0f,-2.5f };
 
 /* S1~S5 = PB2 / PB1 / PB0 / PC5 / PC4（H4.1~H4.5），下标 0 = 最右 = S1 */
 static GPIO_TypeDef * const s_port[5] =

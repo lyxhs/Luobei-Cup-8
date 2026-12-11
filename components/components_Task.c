@@ -51,6 +51,7 @@ static uint8_t  s_circle_tan_total = 0U;/* 全程累计切线个数（进圈+出
 static uint8_t  s_circle_tan_base = 0U; /* 进圈完成时的切线数：出口 = 在此基础上再数 N 个 */
 static uint8_t  s_after_circle = 0U;    /* 1 = 刚出圈、还没到下一个直角弯：用 After 权重表 */
 static uint8_t  s_big_err_cnt = 0U;     /* 大偏移持续拍数：够 TASK_BIG_ERR_N 就降速 */
+static uint8_t  s_all_turn_cnt = 0U;    /* FINISH 里"5 路全黑"连续拍数（出圈后直角弯用） */
 static float    s_tan_gap_ms = 60000.0f;/* 距上一次"有效切线"的时间 ms（初值 = 允许第一次） */
 static uint16_t s_post_circle_ms = 0U;  /* 出圈后的封锁剩余时间：期间禁止通用直角判据 */
 static float    s_circle_arm_ms = 0.0f; /* 第 1 次"分开"之后累计的毫秒数（假分开超时用） */
@@ -358,7 +359,17 @@ static int Task_TurnLogicEnabled(void) {
         if (s_post_circle_ms > 0U) {
             return 0;
         }
-        return (s_phase == TASK_PHASE_FINISH);
+        if (s_phase == TASK_PHASE_FINISH) {
+            return 1;
+        }
+        /* 2 号路：中间通道里允许直角转弯。
+         * ROUTE_RUN 分支靠 BSP_Gray_TurnCountGet() >= 8 才能进 MIDTHREE，
+         * 而转弯计数只在 Task_ExitTurn() 里累加 —— 这里不开，计数永远是 0，2 号路就卡死在 ROUTE_RUN。 */
+        if (s_mission_cfg.route == 2U && s_phase == TASK_PHASE_ROUTE_RUN) {
+            return 1;
+        }
+        /* 1/3 号路：交汇点之前（ROUTE_SELECT / ROUTE_RUN）不判直角，交给阶段机自己转 */
+        return 0;
     }
     return !Task_Circle_SuppressTurn();
 }
@@ -395,6 +406,7 @@ static void Task_StartTurnEx(int left, float wz, float time_s, int delay_n) {
 
     s_turn_confirm = 0U;
     s_turn_arm = 0U;
+    s_all_turn_cnt = 0U;
     /* delay_n > 0 时用调用方给的值，否则用默认 60 拍 */
     s_turn_delay_time = (delay_n > 0) ? delay_n : TASK_TURN_DELAY_N;
     s_turn_timer = 0.0f;
@@ -494,6 +506,10 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
                 Task_CircleReset();
             }
         } else {
+            /* 2 号路：通道里有 8 个直角弯，全部在 ROUTE_RUN 里转完；
+             * 转满 8 个（转角计数 8）再切 MIDTHREE 等中间三路黑进圆。
+             * 注意不能设 7：第 7 个弯转完就切阶段，MIDTHREE 里直角判据是关的，
+             * 第 8 个弯就会被直接冲过去。 */
             if (BSP_Gray_TurnCountGet() >= 8) {
                 s_phase = TASK_PHASE_MIDTHREE;
                 s_phase_ms = 0U;
@@ -512,7 +528,9 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
         }
         if (s_phase_cnt >= s_mission_cfg.confirm_n) {
             s_phase_cnt = 0U;
-            Task_StartTurnEx(Task_MirrorLeft(1), 0.45f, 1.1f, 0);
+            /* 交汇点之后这一转：蓝方左转、红方右转（镜像）
+             * 0.45 rad/s × 1.1 s ≈ 28° */
+            Task_StartTurnEx(Task_MirrorLeft(0), 0.45f, 1.1f, 0);
             s_phase = TASK_PHASE_CIRCLE;
             s_phase_ms = 0U;
             s_light_armed = 1U;
@@ -631,22 +649,28 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
             break;
         }
 
-        if (s_turn_arm == 0U) {
-            /* 武装条件：必须是"线压在中间探头"的直线。
-             * 只看 gray == Straight 不够——丢线、切线图案 {0,1,4} 也都被
-             * BSP_Gray_Choice 归成 Straight，出圈时会在切线上白武装，
-             * 紧接着被单侧图案当成直角弯转掉。加一条 Gray_Check[2] 就排除了这些。 */
-            if (gray == TaskGray_Straight && Gray_Check[2]) {
-                if (s_arm_count < 5U) {
-                    s_arm_count++;
-                }
-                if (s_arm_count >= 5U) {
-                    s_turn_arm = 1U;
-                    s_arm_count = 0U;
-                }
-            } else {
-                s_arm_count = 0U;
+        /* 武装取消：只要当前阶段允许判直角，就视为已武装。
+         * 原来的"连续 5 拍中间压黑直线"门槛会漏掉出圈后紧跟的横向线，
+         * 现在只靠后面"图案连续 3 拍"这一道确认来防误触发。 */
+        s_turn_arm = 1U;
+        s_arm_count = 0U;
+
+        /* 5 路全黑：只在 FINISH（出圈之后）也当成一个直角弯处理。
+         * 出圈后第一个弯常常是横向线，图案是全黑而不是 TurnLeft/Right，
+         * 原来这种图案不触发任何转弯。方向固定：蓝方右转、红方左转。
+         * 通道阶段（2 号路 ROUTE_RUN）的全黑保持原样，不受影响。 */
+        if (s_phase == TASK_PHASE_FINISH && s_turn_arm != 0U && gray == TaskGray_All) {
+            if (s_all_turn_cnt < 10U) {
+                s_all_turn_cnt++;
             }
+        } else {
+            s_all_turn_cnt = 0U;
+        }
+
+        if (s_phase == TASK_PHASE_FINISH && s_turn_arm != 0U && s_all_turn_cnt >= 3U) {
+            s_all_turn_cnt = 0U;
+            Task_StartTurn(Task_MirrorLeft(1));   /* 蓝方右转 / 红方左转 */
+            break;
         }
 
         if (s_turn_arm != 0U && (gray == TaskGray_TurnLeft || gray == TaskGray_TurnRight)) {

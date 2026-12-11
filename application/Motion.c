@@ -36,6 +36,7 @@ volatile uint32_t Vis_Bytes_Val = 0;    /* 累计收到的原始字节数（诊�
 volatile uint32_t Vis_CrcErr_Val = 0;   /* 累计 CRC 错帧数（诊断） */
 volatile uint32_t Vis_Irq_Val = 0;      /* 累计串口中断次数（诊断：不涨=线上没电平跳变） */
 volatile uint32_t Vis_ErrMask_Val = 0;  /* PE/FE/NE/ORE 累计（诊断：非0=波特率或电平不对） */
+volatile uint32_t Vis_Start_Val = 0;    /* 累计发给视觉的 start 帧数（诊断：不涨=TX 没接） */
 volatile int Light_Hold_Val = 0;        /* 1 = 正在因红灯停车 */
 volatile int Route_Src_Val = 0;         /* 0=等号码牌 1=按号码牌选路 2=超时按回退路线 */
 
@@ -338,6 +339,7 @@ void Tracking_Motion(void) {
     }
 
     Vision_Update();
+    Vision_Task();                    /* 周期向视觉发 start（AA 55 01 21 01 D7） */
     VisionState_t vis = Vision_Get();
     Vis_Color_Val = (int)vis.color;
     Vis_Digit_Val = (int)vis.digit;
@@ -347,6 +349,7 @@ void Tracking_Motion(void) {
     Vis_CrcErr_Val = Vision_GetCrcErrCount();
     Vis_Irq_Val = Vision_GetIrqCount();
     Vis_ErrMask_Val = Vision_GetErrMask();
+    Vis_Start_Val = Vision_GetStartCount();
 
 
     Gray_Choice_Val = BSP_Gray_Choice();
@@ -434,7 +437,11 @@ void Tracking_Motion(void) {
     BodyVel_t target = { 0.0f, 0.0f, 0.0f };
     uint8_t light_hold = 0;
     if (rc_mode == RC_MODE_AUTO) {
-        if (s_prev_rc_mode != RC_MODE_AUTO) {
+        /* s_route_t0 == 0 是"上电后第一次进 AUTO"：遥控器开机就报 AUTO 时，
+         * s_prev_rc_mode 初值也是 AUTO，上面那个跳变条件永远不成立，
+         * 等号码牌的 3 秒会从开机瞬间开始算 —— 车还没放好就超时回退了。
+         * 所以首次进 AUTO 也要把计时起点定在"这一拍"。 */
+        if (s_prev_rc_mode != RC_MODE_AUTO || s_route_t0 == 0u) {
             Task_Init(CFG_LINE_VX, CFG_TURN_WZ, CFG_TURN_TIME_S, CFG_TURN_TIMEOUT_S);
             s_route_t0 = HAL_GetTick();
             if (Route_Src_Val != 0) {

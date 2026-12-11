@@ -4,8 +4,27 @@
 
 #include <stdint.h>
 
+/* 收发协议（双向同一套帧）：
+ *
+ *   板子 -> 视觉  start ： AA 55 01 21 01 D7
+ *   视觉 -> 板子  红绿灯： AA 55 01 22 xx CRC   (xx: 00无 01红 02绿 03黄)
+ *   视觉 -> 板子  路线  ： AA 55 01 23 xx CRC   (xx: 01/02/03，未识别 00)
+ *
+ * CRC8：poly 0x07、初值 0x00，只算 LEN+CMD+DATA，不含帧头。
+ * start 帧由 Vision_Task() 按 CFG_VISION_START_PERIOD_MS 周期反复发，
+ * 视觉端收到 CMD 0x21 + DATA 0x01 即开始识别。
+ */
+
 /* 启动串口接收（在 Motor_Init 里调一次） */
 void VisionUart_Init(void);
+
+/* 每拍调一次：按周期向视觉发 start 帧。
+ * 用直接写 DR 的方式发送，不走 HAL_UART_Transmit —— 后者会占 huart->Lock，
+ * 恰好有字节进来时 HAL_UART_Receive_IT 拿不到锁，接收会静默停摆。 */
+void Vision_Task(void);
+
+/* 累计发出的 start 帧数（诊断：不涨 = TX 没接 / 串口没起来） */
+uint32_t Vision_GetStartCount(void);
 
 /* 取最新红绿灯：1=红 2=绿 3=黄 0=灭 0xFF=还没收到 */
 int Vision_GetColor(void);

@@ -8,10 +8,18 @@
 #include "main.h"
 #include "bsp_vision_uart.h"
 #include "components_vision.h"
+#include "app_config.h"     /* CFG_VISION_ON_UART5：喂字节要用固件实际在收的那个句柄 */
 
 extern uint8_t *g_rx_buf;
-extern UART_HandleTypeDef huart4;
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart);
+
+#if CFG_VISION_ON_UART5
+extern UART_HandleTypeDef huart5;
+#define VIS_TEST_HANDLE (&huart5)
+#else
+extern UART_HandleTypeDef huart4;
+#define VIS_TEST_HANDLE (&huart4)
+#endif
 
 static int pass = 0, fail = 0;
 
@@ -36,7 +44,7 @@ static uint8_t crc8(const uint8_t *buf, int n) {
 // 等效于串口线上真来了一个字节
 static void feed_byte(uint8_t b) {
   *g_rx_buf = b;
-  HAL_UART_RxCpltCallback(&huart4);
+  HAL_UART_RxCpltCallback(VIS_TEST_HANDLE);
 }
 
 static void feed_frame(uint8_t cmd, uint8_t data) {

@@ -15,6 +15,8 @@ void HAL_NVIC_SetPriority(int irq, uint32_t preempt, uint32_t sub) {
 }
 void HAL_NVIC_EnableIRQ(int irq) { (void)irq; }
 
+HAL_StatusTypeDef HAL_UART_Init(UART_HandleTypeDef *h) { (void)h; return HAL_OK; }
+
 HAL_StatusTypeDef HAL_UART_Receive_IT(UART_HandleTypeDef *h, uint8_t *p, uint16_t n) {
   (void)h;
   g_rx_buf = p;
@@ -22,4 +24,7 @@ HAL_StatusTypeDef HAL_UART_Receive_IT(UART_HandleTypeDef *h, uint8_t *p, uint16_
   return HAL_OK;
 }
 
-UART_HandleTypeDef huart4 = { (UART_TypeDef *)0x40004C00u };
+UART_TypeDef s_uart4_regs = { 0x80u, 0u };   // SR: TXE 常置位
+UART_TypeDef s_uart5_regs = { 0x80u, 0u };
+UART_HandleTypeDef huart4 = { UART4 };
+UART_HandleTypeDef huart5 = { UART5 };
