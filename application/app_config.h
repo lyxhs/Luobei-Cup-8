@@ -152,15 +152,51 @@
 #define CFG_VISION_DEBUG_VX       0.12f   /* 台架绿灯前进速度 m/s */
 
 /* ==================== 13. 舵机（bsp_servo）==================== */
-#define CFG_SERVO_SWEEP_TEST      1       /* 1 = 上电验证：扫描到的在线舵机 90°/150° 摆 4 次；验证后改 0 */
-
-/* 右摇杆左右(rc.vy)控舵机：位置跟随，摇杆推哪舵机去哪，回中保持不动 */
-#define CFG_SERVO_CTRL_ID         2u      /* 已废弃：控制 ID 改为上电扫描到的在线 ID（Servo_Ctrl_Id_Val） */
+/* 右摇杆左右(rc.vy)控 1 号舵机：位置跟随，摇杆推哪舵机去哪，回中保持不动 */
+#define CFG_SERVO_CTRL_ID         1u      /* 摇杆控制的舵机 ID */
 #define CFG_SERVO_ANGLE_MIN       30.0f   /* vy=-1000（右推）对应角度 */
 #define CFG_SERVO_ANGLE_MAX       150.0f  /* vy=+1000（左推）对应角度 */
 #define CFG_SERVO_STICK_DEAD      60      /* 回中死区，|vy|小于此值保持上次角度不重复发 */
 #define CFG_SERVO_SEND_MS         120     /* 角度指令下发周期 ms，避免总线拥塞 */
 #define CFG_SERVO_MOVE_MS         200     /* 舵机转到目标角度的用时 ms */
+
+/* 右摇杆上下(rc.arm)控 2 号舵机：位置跟随，回中保持不动 */
+#define CFG_SERVO2_ID             2u      /* 2 号舵机 ID */
+#define CFG_SERVO2_ANGLE_MIN      30.0f   /* arm=-1000 对应角度 */
+#define CFG_SERVO2_ANGLE_MAX      150.0f  /* arm=+1000 对应角度 */
+#define CFG_SERVO2_STICK_DEAD     60      /* 回中死区，|arm|小于此值保持上次角度不重复发 */
+#define CFG_SERVO2_SEND_MS        120     /* 角度指令下发周期 ms，避免总线拥塞 */
+#define CFG_SERVO2_MOVE_MS        200     /* 舵机转到目标角度的用时 ms */
+
+/* 3 号舵机：长按 K6 顺时针 / 长按 K5 逆时针连续转，松手停。
+ * K5/K6 与 KEY_PROBE 的 ID003/004 点动互斥，探针启用时会屏蔽这两个键。 */
+#define CFG_SERVO3_KEY_SPIN       1      /* 1 = 启用长按旋转；改 ID 验证时可改 0 释放 K5/K6 */
+#define CFG_SERVO3_ID             3u     /* 3 号舵机 ID */
+#define CFG_SERVO3_KEY_CW         0x08u  /* K6（SW6，bit3）：长按顺时针 */
+#define CFG_SERVO3_KEY_CCW        0x04u  /* K5（SW5，bit2）：长按逆时针 */
+#define CFG_SERVO3_SPIN_SPEED     180u   /* 转速：驱动发 P=1500+speed=1680，交接包实测起步值 */
+#define CFG_SERVO3_SPIN_RESEND_MS 1000   /* 按住时刷新周期 ms，定圈模式需定期刷新等效连续转 */
+
+/* 4 号舵机：长按 K3 顺时针 / 长按 K4 逆时针连续转，松手停。
+ * 与 3 号的 K5/K6 合起来占满 K3~K6，KEY_PROBE 已无可用键，故默认关闭。 */
+#define CFG_SERVO4_KEY_SPIN       1      /* 1 = 启用长按旋转；改 ID 验证时可改 0 释放 K3/K4 */
+#define CFG_SERVO4_ID             4u     /* 4 号舵机 ID */
+#define CFG_SERVO4_KEY_CW         0x01u  /* K3（SW3，bit0）：长按顺时针 */
+#define CFG_SERVO4_KEY_CCW        0x02u  /* K4（SW4，bit1）：长按逆时针 */
+#define CFG_SERVO4_SPIN_SPEED     180u   /* 转速：驱动发 P=1500+speed=1680 */
+#define CFG_SERVO4_SPIN_RESEND_MS 1000   /* 按住时刷新周期 ms，定圈模式需定期刷新等效连续转 */
+
+/* 改 ID 验证：按对应键，对应 ID 的舵机点动一次（90°↔150° 来回切）。
+ * 当前 K3~K6 被 3/4 号舵机长按旋转占满，此探针默认关闭。
+ * 要改 ID 逐个核对时：把 CFG_SERVO3_KEY_SPIN、CFG_SERVO4_KEY_SPIN 都改 0，此项改 1。 */
+#define CFG_SERVO_KEY_PROBE       0
+#define CFG_SERVO_KEY_ID1         0x01u   /* K3（SW3，bit0）→ ID 001 */
+#define CFG_SERVO_KEY_ID2         0x02u   /* K4（SW4，bit1）→ ID 002 */
+#define CFG_SERVO_KEY_ID3         0x04u   /* K5（SW5，bit2）→ ID 003 */
+#define CFG_SERVO_KEY_ID4         0x08u   /* K6（SW6，bit3）→ ID 004 */
+#define CFG_SERVO_KEY_PROBE_A     90.0f
+#define CFG_SERVO_KEY_PROBE_B     150.0f
+#define CFG_SERVO_KEY_PROBE_MS    300     /* 点动用时 ms */
 
 /* ==================== 14. 场地方位（红蓝方）==================== */
 /* 红方：建筑区在左、中轴线在右；蓝方完全镜像。比赛抽签后现场设定。

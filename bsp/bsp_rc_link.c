@@ -68,6 +68,9 @@ static void on_frame(void) {
             s_rc.vy = (int16_t)((uint16_t)d[2] | ((uint16_t)d[3] << 8));
             s_rc.w  = (int16_t)((uint16_t)d[4] | ((uint16_t)d[5] << 8));
         }
+        if (len >= 8) {
+            s_rc.arm = (int16_t)((uint16_t)d[6] | ((uint16_t)d[7] << 8));
+        }
         break;
     case RC_CMD_KEY:
         if (len >= 1) {
@@ -128,6 +131,7 @@ void BSP_Rc_Init(void) {
     s_rc.vx = 0;
     s_rc.vy = 0;
     s_rc.w = 0;
+    s_rc.arm = 0;
     s_rc.keys = 0;
     s_rc.mode = RC_MODE_AUTO;
     s_rc.mode_seen = 0;

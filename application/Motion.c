@@ -73,16 +73,14 @@ volatile int Side_Key_Cnt_Val = 0;         /* 换边真正触发的次数（诊�
 volatile int Rc_Vx_Val = 0;                /* 摇杆原始 -1000~1000（诊断：回中应接近0） */
 volatile int Rc_Vy_Val = 0;
 volatile int Rc_W_Val = 0;
+volatile int Rc_Arm_Val = 0;               /* 右摇杆上下原始 -1000~1000（遥控端第 4 轴） */
 
-/* 摇杆控舵机观测口 */
-volatile float Servo_Cmd_Angle_Val = 135.0f;  /* 右摇杆换算出的舵机目标角度，初值与上电角度一致 */
-volatile int   Servo_Cmd_En_Val    = 0;       /* 1=遥控在线，允许摇杆控舵机 */
-
-/* 舵机上电扫描结果观测口（临时，确认 ID 用） */
-volatile int Servo_Boot_Found_Val = 0;        /* found_mask：bitN=1 表示 N 号在线 */
-volatile int Servo_Boot_Fixed_Val = 0;        /* id_fixed：自动改成几号，0=没改 */
-volatile int Servo_Boot_Rx_Val    = 0;        /* rx_bytes：扫描收到字节数，0=通信不通 */
-volatile int Servo_Ctrl_Id_Val    = 0;        /* 摇杆控制的舵机 ID，取扫描到的在线 ID */
+/* 舵机观测口 */
+volatile float Servo_Cmd_Angle_Val  = 135.0f;  /* 1 号：右摇杆左右换算出的目标角度 */
+volatile int   Servo_Cmd_En_Val     = 0;       /* 1 = 遥控在线，允许摇杆控舵机 */
+volatile float Servo2_Cmd_Angle_Val = 90.0f;   /* 2 号：右摇杆上下换算出的目标角度 */
+volatile int   Servo3_Spin_Dir_Val  = 0;        /* 3 号：0=停，1=顺时针(K6)，-1=逆时针(K5) */
+volatile int   Servo4_Spin_Dir_Val  = 0;        /* 4 号：0=停，1=顺时针(K3)，-1=逆时针(K4) */
 
 /* BMI088 观测口 */
 volatile float Imu_Gz_Val = 0.0f;          /* Z 轴角速度 度/秒（已减零偏） */
@@ -169,25 +167,9 @@ void Motor_Init(void) {
     Imu_AccId_Val = (int)imu_id.acc_id;
     Imu_GyrId_Val = (int)imu_id.gyro_id;
 
-    /* 舵机上电要数秒自检（闪蓝光→常亮才算就绪），太早扫描会全部落空。
-     * 这里最多等 3 轮×3s，扫到在线舵机即停；Servo_Init 内部会把出厂 0 号自动编号。 */
-    for (uint8_t attempt = 0u; attempt < 3u; attempt++) {
-        HAL_Delay(3000);
-        Servo_Init();                 /* 扫描 ID 0~7、出厂 0 号自动改号、读 1~4 模式 */
-        ServoState_t sv = Servo_Get();
-        if (sv.found_mask != 0u) {
-            Servo_Boot_Found_Val = (int)sv.found_mask;
-            Servo_Boot_Fixed_Val = (int)sv.id_fixed;
-            Servo_Boot_Rx_Val    = (int)sv.rx_bytes;
-            for (uint8_t i = 1u; i <= SERVO_ID_MAX; i++) {   /* 取第一个在线 ID 作为控制目标 */
-                if ((sv.found_mask & (uint16_t)(1u << i)) != 0u) {
-                    Servo_Ctrl_Id_Val = (int)i;
-                    break;
-                }
-            }
-            break;                    /* 已扫到，不再等 */
-        }
-    }
+    Servo_Init();
+    (void)Servo_SetMode(CFG_SERVO_CTRL_ID, 1u);   /* 1 号舵机上电设成位置模式 */
+    (void)Servo_SetMode(CFG_SERVO2_ID, 1u);       /* 2 号舵机上电设成位置模式 */
 }
 
 void Motor_Running(void) {
@@ -307,6 +289,101 @@ static void Side_Key_Update(RcLinkData_t rc, uint8_t rc_mode) {
     s_side_fb_ms    = CFG_SIDE_FB_MS;
 }
 
+/* 改 ID 验证：按 K3/K4/K5/K6 分别让 ID 001/002/003/004 点动一次。 */
+static void Servo_Key_Probe(RcLinkData_t rc) {
+#if CFG_SERVO_KEY_PROBE
+    static uint8_t s_prev = 0u;
+    static float   s_angle[SERVO_ID_MAX];
+    static const uint8_t s_key[SERVO_ID_MAX] = {
+        CFG_SERVO_KEY_ID1, CFG_SERVO_KEY_ID2, CFG_SERVO_KEY_ID3, CFG_SERVO_KEY_ID4
+    };
+    uint8_t pressed = (uint8_t)(rc.keys & (uint8_t)(~s_prev));
+    s_prev = rc.keys;
+    if (rc.alive == 0u || pressed == 0u) return;
+#if CFG_SERVO3_KEY_SPIN
+    /* K5/K6 归 3 号舵机长按旋转，探针不响应这两个键 */
+    pressed &= (uint8_t)~(uint8_t)(CFG_SERVO3_KEY_CW | CFG_SERVO3_KEY_CCW);
+#endif
+#if CFG_SERVO4_KEY_SPIN
+    /* K3/K4 归 4 号舵机长按旋转，探针不响应这两个键 */
+    pressed &= (uint8_t)~(uint8_t)(CFG_SERVO4_KEY_CW | CFG_SERVO4_KEY_CCW);
+#endif
+
+    for (uint8_t i = 0u; i < SERVO_ID_MAX; i++) {
+        if ((pressed & s_key[i]) == 0u) continue;
+        s_angle[i] = (s_angle[i] == CFG_SERVO_KEY_PROBE_A)
+                     ? CFG_SERVO_KEY_PROBE_B : CFG_SERVO_KEY_PROBE_A;
+        (void)Servo_SetAngle((uint8_t)(i + 1u), s_angle[i], CFG_SERVO_KEY_PROBE_MS);
+    }
+#else
+    (void)rc;
+#endif
+}
+
+/* 3 号舵机长按旋转：按住周期刷新转速指令，松手立即停。 */
+static void Servo3_Key_Spin(RcLinkData_t rc) {
+#if CFG_SERVO3_KEY_SPIN
+    static uint32_t s_next = 0u;
+    static int      s_last_dir = 0;
+    int dir = 0;
+    if (rc.alive != 0u) {
+        if ((rc.keys & (uint8_t)CFG_SERVO3_KEY_CW) != 0u) {
+            dir = 1;
+        } else if ((rc.keys & (uint8_t)CFG_SERVO3_KEY_CCW) != 0u) {
+            dir = -1;
+        }
+    }
+    Servo3_Spin_Dir_Val = dir;
+    if (dir != s_last_dir) {
+        s_last_dir = dir;
+        s_next = 0u;                         /* 方向变化立刻下发 */
+        if (dir == 0) {
+            (void)Servo_Stop(CFG_SERVO3_ID);
+            return;
+        }
+    }
+    if (dir == 0) return;
+    uint32_t now = HAL_GetTick();
+    if ((int32_t)(now - s_next) < 0) return;
+    s_next = now + CFG_SERVO3_SPIN_RESEND_MS;
+    (void)Servo_SetSpin(CFG_SERVO3_ID, dir, CFG_SERVO3_SPIN_SPEED);
+#else
+    (void)rc;
+#endif
+}
+
+/* 4 号舵机长按旋转：按住周期刷新转速指令，松手立即停。 */
+static void Servo4_Key_Spin(RcLinkData_t rc) {
+#if CFG_SERVO4_KEY_SPIN
+    static uint32_t s_next = 0u;
+    static int      s_last_dir = 0;
+    int dir = 0;
+    if (rc.alive != 0u) {
+        if ((rc.keys & (uint8_t)CFG_SERVO4_KEY_CW) != 0u) {
+            dir = 1;
+        } else if ((rc.keys & (uint8_t)CFG_SERVO4_KEY_CCW) != 0u) {
+            dir = -1;
+        }
+    }
+    Servo4_Spin_Dir_Val = dir;
+    if (dir != s_last_dir) {
+        s_last_dir = dir;
+        s_next = 0u;                         /* 方向变化立刻下发 */
+        if (dir == 0) {
+            (void)Servo_Stop(CFG_SERVO4_ID);
+            return;
+        }
+    }
+    if (dir == 0) return;
+    uint32_t now = HAL_GetTick();
+    if ((int32_t)(now - s_next) < 0) return;
+    s_next = now + CFG_SERVO4_SPIN_RESEND_MS;
+    (void)Servo_SetSpin(CFG_SERVO4_ID, dir, CFG_SERVO4_SPIN_SPEED);
+#else
+    (void)rc;
+#endif
+}
+
 static uint8_t Light_Gate(VisionState_t vis) {
     static uint8_t s_hold = 0;
 
@@ -366,40 +443,6 @@ void Tracking_Motion(void) {
     Gray_Turn_Count_Val = BSP_Gray_TurnCountGet();
     BSP_Rc_Task();
     Servo_Task();                     /* 舵机指令队列 */
-#if CFG_SERVO_SWEEP_TEST
-    {   /* 上电验证（临时）：对扫描到的在线舵机 90°/150° 往复摆两次，
-     * 肉眼确认 ID 已锁定、PA2 通路正常。验证后把 CFG_SERVO_SWEEP_TEST 改 0。 */
-        static uint32_t s_t0   = 0u;
-        static uint32_t s_next = 0u;
-        static uint8_t  s_hi   = 0u;
-        static uint8_t  s_cnt  = 0u;
-        uint32_t now = HAL_GetTick();
-
-        if (s_t0 == 0u) {
-            s_t0 = now;
-            s_next = now;
-        }
-        /* 上电先等 1s，再摆 4 次（约 4s），之后停止不再动 */
-        if (Servo_Ctrl_Id_Val > 0 && s_cnt < 4u &&
-            (int32_t)(now - s_t0) >= 1000 &&
-            (int32_t)(now - s_next) >= 0) {
-            s_next = now + 900u;
-            s_hi ^= 1u;
-            s_cnt++;
-            char cmd[16] = "#000P0900T600!";
-            uint8_t id = (uint8_t)Servo_Ctrl_Id_Val;
-            cmd[1] = (char)('0' + (id / 100u) % 10u);
-            cmd[2] = (char)('0' + (id / 10u) % 10u);
-            cmd[3] = (char)('0' + (id % 10u));
-            uint16_t pos = s_hi ? 1500u : 900u;
-            cmd[5] = (char)('0' + (pos / 1000u) % 10u);
-            cmd[6] = (char)('0' + (pos / 100u) % 10u);
-            cmd[7] = (char)('0' + (pos / 10u) % 10u);
-            cmd[8] = (char)('0' + (pos % 10u));
-            (void)Servo_Raw(cmd);
-        }
-    }
-#endif
     RcLinkData_t rc = BSP_Rc_Get();
     Rc_Alive_Val = (int)rc.alive;
     Rc_Mode_Val = (int)rc.mode;
@@ -409,6 +452,7 @@ void Tracking_Motion(void) {
     Rc_Vx_Val = (int)rc.vx;
     Rc_Vy_Val = (int)rc.vy;
     Rc_W_Val  = (int)rc.w;
+    Rc_Arm_Val = (int)rc.arm;
     uint8_t rc_mode = Rc_EffectiveMode(rc);
 #if CFG_VISION_DEBUG
     rc_mode = RC_MODE_STANDBY;        /* 台架模式：不看遥控，只跟红绿灯 */
@@ -417,10 +461,9 @@ void Tracking_Motion(void) {
     static uint8_t s_prev_rc_mode = RC_MODE_AUTO;
     static uint32_t s_route_t0 = 0;
 
-    /* 右摇杆左右控舵机：与车的运动模式无关，只要遥控在线且有在线舵机即可控。
-     * 死区内保持，出死区才按周期下发目标角度。目标 ID 用上电扫描到的在线 ID。 */
-    Servo_Cmd_En_Val = (rc.alive != 0u && Servo_Ctrl_Id_Val > 0) ? 1 : 0;
-    if (rc.alive != 0u && Servo_Ctrl_Id_Val > 0 &&
+    /* 右摇杆左右控 1 号舵机：与运动模式无关，遥控在线即生效；死区内保持位置。 */
+    Servo_Cmd_En_Val = (rc.alive != 0u) ? 1 : 0;
+    if (rc.alive != 0u &&
         (rc.vy > CFG_SERVO_STICK_DEAD || rc.vy < -CFG_SERVO_STICK_DEAD)) {
         float f = (float)rc.vy / (float)CFG_RC_STICK_MAX;
         Servo_Cmd_Angle_Val = CFG_SERVO_ANGLE_MIN +
@@ -429,10 +472,28 @@ void Tracking_Motion(void) {
         uint32_t now = HAL_GetTick();
         if ((int32_t)(now - s_servo_send_next) >= 0) {
             s_servo_send_next = now + CFG_SERVO_SEND_MS;
-            (void)Servo_SetAngle((uint8_t)Servo_Ctrl_Id_Val,
+            (void)Servo_SetAngle(CFG_SERVO_CTRL_ID,
                                  Servo_Cmd_Angle_Val, CFG_SERVO_MOVE_MS);
         }
     }
+
+    /* 右摇杆上下控 2 号舵机：与运动模式无关，遥控在线即生效；死区内保持位置。 */
+    if (rc.alive != 0u &&
+        (rc.arm > CFG_SERVO2_STICK_DEAD || rc.arm < -CFG_SERVO2_STICK_DEAD)) {
+        float f = (float)rc.arm / (float)CFG_RC_STICK_MAX;
+        Servo2_Cmd_Angle_Val = CFG_SERVO2_ANGLE_MIN +
+                               (f + 1.0f) * 0.5f * (CFG_SERVO2_ANGLE_MAX - CFG_SERVO2_ANGLE_MIN);
+        static uint32_t s_servo2_send_next = 0u;
+        uint32_t now = HAL_GetTick();
+        if ((int32_t)(now - s_servo2_send_next) >= 0) {
+            s_servo2_send_next = now + CFG_SERVO2_SEND_MS;
+            (void)Servo_SetAngle(CFG_SERVO2_ID,
+                                 Servo2_Cmd_Angle_Val, CFG_SERVO2_MOVE_MS);
+        }
+    }
+    Servo_Key_Probe(rc);
+    Servo3_Key_Spin(rc);
+    Servo4_Key_Spin(rc);
 
     BodyVel_t target = { 0.0f, 0.0f, 0.0f };
     uint8_t light_hold = 0;

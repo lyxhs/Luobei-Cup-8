@@ -5,7 +5,7 @@
 //
 // 硬件：DX-LR32-433T22D 接 UART5（U10 LoRa 座，PC12=TX / PD2=RX），115200 8N1，模块 M0/M1 必须接 GND
 // 帧格式：0xAA 0x55 | LEN | CMD | DATA | CRC8（多项式 0x07，初值 0，覆盖 LEN+CMD+DATA，小端）
-// CMD：0x01 摇杆(int16 x,y,w，±1000) 0x02 按键(u8) 0x03 模式(u8) 0x10 心跳
+// CMD：0x01 摇杆(int16 x,y,w,arm，±1000) 0x02 按键(u8) 0x03 模式(u8) 0x10 心跳
 //
 // 用法：BSP_Rc_Init() 上电调一次；主循环每拍调 BSP_Rc_Task()；BSP_Rc_Get() 取数据副本
 //       接收走 UART5 中断（逐字节喂状态机），主循环只做失联检测。
@@ -25,6 +25,7 @@ typedef struct {
     int16_t vx;        /* 摇杆前后 -1000~+1000，+ 前进 */
     int16_t vy;        /* 摇杆左右 -1000~+1000，+ 左移 */
     int16_t w;         /* 摇杆转向 -1000~+1000，+ 左转 */
+    int16_t arm;       /* 右摇杆上下 -1000~+1000，机械臂用（遥控端第 4 轴） */
     uint8_t keys;      /* 按键掩码 */
     uint8_t mode;      /* RC_MODE_x */
     uint8_t mode_seen; /* 1 = 遥控端发过模式帧（没发过时 mode 值不可信） */

@@ -32,6 +32,9 @@ int Vision_GetColor(void);
 /* 取最新路线号：1~3，0 表示没认出来 */
 int Vision_GetDigit(void);
 
+/* 最近一次心跳序号（0~255 循环），仅用于台架观察 */
+uint8_t Vision_GetHeartbeat(void);
+
 /* 累计收到的有效帧数，用来判断视觉是否还在发数据 */
 uint32_t Vision_GetFrameCount(void);
 
