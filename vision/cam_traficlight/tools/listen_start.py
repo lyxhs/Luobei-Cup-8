@@ -58,6 +58,30 @@ import time
 UART_DEV = os.environ.get("UART_DEV", "/dev/ttyS1")
 UART_BAUD = int(os.environ.get("UART_BAUD", "115200"))
 
+# 串口设备 -> (TX 引脚, TX 功能, RX 引脚, RX 功能)
+# MaixCAM：ttyS0 = UART0（A16/A17，系统默认日志口），ttyS1 = UART1（A19/A18）
+UART_PINMAP = {
+    "/dev/ttyS1": ("A19", "UART1_TX", "A18", "UART1_RX"),
+    "/dev/ttyS0": ("A16", "UART0_TX", "A17", "UART0_RX"),
+}
+
+
+def _build_baud_const():
+    """把 115200 这类数字映射成 termios.B115200，缺哪个就跳过哪个。"""
+    try:
+        import termios
+    except Exception:
+        return {}
+    table = {}
+    for rate in (9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600):
+        name = "B{}".format(rate)
+        if hasattr(termios, name):
+            table[rate] = getattr(termios, name)
+    return table
+
+
+BAUD_CONST = _build_baud_const()
+
 DIGIT_PATTERN = os.environ.get("DIGIT_PATTERN", "web_test.py")
 MAIN_SCRIPT = os.environ.get("MAIN_SCRIPT", "/root/mine_main.py")
 MAIN_PATTERN = os.environ.get("MAIN_PATTERN", "mine_main.py")
@@ -132,21 +156,57 @@ def proc_running(pattern):
     return bool(find_pids(pattern))
 
 
-def setup_raw(fd):
-    """把串口设成 raw 模式。
+def setup_pinmux(dev):
+    """把串口引脚切到复用功能。
 
-    这一步不能省：串口设备默认是"终端规范模式"（canonical），
+    MaixCAM 出厂时 A19/A18 是普通 GPIO，不是 UART1；
+    光开 /dev/ttyS1 不会自动改引脚复用，内核照样收不到字节。
+    这一点在"冷启动、还没有任何 MaixPy 程序跑过"时尤其致命——
+    如果之前 main.py 或 web_test.py 已经设过，引脚会一直保持串口状态，
+    所以这个 bug 表现为"有时候灵、重启就废"。
+    """
+    entry = UART_PINMAP.get(dev)
+    if entry is None:
+        log("未知串口 {}，跳过引脚复用设置".format(dev))
+        return False
+    try:
+        from maix import pinmap
+    except Exception as exc:
+        log("导入 maix.pinmap 失败（{}），引脚可能还是 GPIO".format(exc))
+        return False
+    try:
+        pinmap.set_pin_function(entry[0], entry[1])
+        pinmap.set_pin_function(entry[2], entry[3])
+        log("引脚复用已设置：{}={}, {}={}".format(entry[0], entry[1], entry[2], entry[3]))
+        return True
+    except Exception as exc:
+        log("设置引脚复用失败：{}".format(exc))
+        return False
+
+
+def setup_raw(fd):
+    """把串口设成 raw 模式 + 明确波特率。
+
+    raw 这一步不能省：串口设备默认是"终端规范模式"（canonical），
     内核会按行缓冲、还会做 CR/LF 转换、吃掉 0x03/0x11/0x13 这类控制字节。
     我们的帧是二进制、没有换行，不设 raw 的话根本等不到数据。
+
+    波特率也必须显式设：Linux 串口打开时的默认速度来自驱动，常见是 9600，
+    不是我们约定的 115200。不设就等于用错速率，收到一堆乱码或干脆没有。
     """
     try:
         import termios
-        import tty
+        speed = BAUD_CONST.get(UART_BAUD)
+        if speed is None:
+            log("警告：不支持的波特率 {}，用驱动默认".format(UART_BAUD))
         attrs = termios.tcgetattr(fd)
         # 关掉：ICRNL（CR->LF）、IXON/IXOFF（软件流控）、ECHO、ICANON（行缓冲）
         attrs[0] &= ~(termios.ICRNL | termios.IXON | termios.IXOFF | termios.INLCR)
         attrs[1] &= ~termios.OPOST
         attrs[3] &= ~(termios.ICANON | termios.ECHO | termios.ECHOE | termios.ISIG)
+        if speed is not None:
+            attrs[4] = speed          # ispeed
+            attrs[5] = speed          # ospeed
         attrs[6][termios.VMIN] = 0
         attrs[6][termios.VTIME] = 0
         termios.tcsetattr(fd, termios.TCSANOW, attrs)
@@ -297,12 +357,13 @@ def run_real(args):
     switched = False
 
     log("等待串口 {} ...".format(UART_DEV))
+    setup_pinmux(UART_DEV)          # 先把 A19/A18 从 GPIO 切到 UART1，否则收不到任何字节
     fd = -1
     while fd < 0:
         try:
             fd = os.open(UART_DEV, os.O_RDONLY | os.O_NONBLOCK)
             setup_raw(fd)
-            log("串口已打开：{}".format(UART_DEV))
+            log("串口已打开：{}，{} 8N1".format(UART_DEV, UART_BAUD))
         except Exception as exc:
             log("打开失败（{}），2 秒后重试".format(exc))
             time.sleep(2.0)
