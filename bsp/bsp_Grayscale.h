@@ -25,13 +25,15 @@ typedef enum {
 
 /* 圆（相切环）特征：只描述"当前这一拍"的传感器图案。
  *
- * 场地：直线与圆相切。判据统一成"最右探头（下标 0）压黑 + 中间/左侧任意一路也压黑"：
- *   下标 0&2、0&3、0&4 三种都算切点。
- * 其中 0&4（最右 + 最左同时黑）是实测加的：绕圆稳态就是"0、1、4 亮、3 不亮"，
- * 少了这条永远认不出切点。 */
+ * 场地：直线与圆相切。判据是"最外侧探头压黑 + 中间/另一侧任意一路也压黑"：
+ *   蓝方（圆在右）：最外侧 = 下标 0，0&2、0&3、0&4 三种都算切点；
+ *   红方（圆在左）：最外侧 = 下标 4，4&2、4&1、4&0 三种都算切点。
+ * "最外侧 + 另一侧最外"这条是实测加的：绕圆稳态是"0、1、4 亮、3 不亮"，
+ * 少了这条永远认不出切点、出不了圈。
+ * 方位由 BSP_Gray_SetWeightMirror() 一起设置。 */
 typedef enum {
     Gray_Circle_None = 0,   /* 不是切点 */
-    Gray_Circle_Tangent     /* 最右 + 中间/左侧一路压黑 = 切点 */
+    Gray_Circle_Tangent     /* 最外侧 + 中间/另一侧一路压黑 = 切点 */
 } GrayCirclePattern_t;
 
 void BSP_Gray_Init(void);
@@ -39,11 +41,12 @@ int  BSP_Gray_Choice(void);
 float BSP_Gray_Weight(GrayWeightMode_t mode);
 GrayCirclePattern_t BSP_Gray_CirclePattern(void);
 
-/* 中间 3 路（S1/S2/S3）压黑：2 号路末尾的分段标记 */
+/* 中间 3 路（下标 1/2/3 = S2/S3/S4）压黑：2 号路末尾的分段标记 */
 int BSP_Gray_MidThree(void);
 
-/* 红蓝方切换：1 = 权重表按镜像使用（红方），0 = 原表（蓝方，默认）。
- * 镜像只对调左右位置，符号约定（最右为正、最左为负）保持不变。 */
+/* 红蓝方切换：1 = 红方，0 = 蓝方（默认）。
+ * 镜像同时作用于两处：权重表（位置左右对调，符号约定不变）和切点判据（最外侧换成下标 4）。
+ * 权重表的正负号约定保持不变（最右为正、最左为负）。 */
 void BSP_Gray_SetWeightMirror(uint8_t on);
 
 void BSP_Gray_TurnCountAdd(void);

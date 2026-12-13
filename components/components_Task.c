@@ -30,6 +30,11 @@ static int s_turn_delay_time = 0;
 static uint8_t s_turn_confirm = 0U; /* 路口确认计数，防正常压线误触发 */
 static uint8_t s_turn_arm = 1U;     /* 转弯后重新武装：看到正常线才允许下一次 */
 static uint8_t s_arm_count = 0U;
+/* 直行延时期间的方向保险（只对通用直角弯打开）：
+ * 起转前要直行 60 拍越过路口，这段时间若连续看到"反方向"的直角图案，
+ * 就把本次转弯方向翻过来。全白视为没有信息，不计数也不清零。 */
+static uint8_t s_turn_flip_enable = 0U;
+static uint8_t s_delay_flip_cnt = 0U;
 
 static void Task_ExitTurn(void);
 
@@ -49,6 +54,11 @@ static int      s_circle_prev_tan = 0;  /* 上一拍是否为分开图案（做�
 static uint8_t  s_circle_splits = 0U;   /* 当前阶段已数到几次"分开" */
 static uint8_t  s_circle_tan_total = 0U;/* 全程累计切线个数（进圈+出圈，不随阶段清零） */
 static uint8_t  s_circle_tan_base = 0U; /* 进圈完成时的切线数：出口 = 在此基础上再数 N 个 */
+/* 红方第 3 条切线（出圈第一条）的兜底计数：车身加大后出圈对不准切点，
+ * 切点会表现为"右侧三路全黑"，单独数连续拍数。 */
+static uint8_t  s_red_tan3_cnt = 0U;
+/* 切点释放去抖：连续"非切点"拍数。初值给满，允许复位后第一次切线。 */
+static uint8_t  s_tan_low_cnt = 255U;
 static uint8_t  s_after_circle = 0U;    /* 1 = 刚出圈、还没到下一个直角弯：用 After 权重表 */
 static uint8_t  s_big_err_cnt = 0U;     /* 大偏移持续拍数：够 TASK_BIG_ERR_N 就降速 */
 static uint8_t  s_all_turn_cnt = 0U;    /* FINISH 里"5 路全黑"连续拍数（出圈后直角弯用） */
@@ -100,6 +110,8 @@ static void Task_CircleReset(void) {
     s_circle_splits = 0U;
     s_circle_tan_total = 0U;         /* 复位全程切线计数：进圈重新从第 1 次开始 */
     s_circle_tan_base = 0U;
+    s_red_tan3_cnt = 0U;
+    s_tan_low_cnt = 255U;            /* 复位后第一次切线允许立即产生 */
     s_tan_gap_ms = 60000.0f;         /* 复位后第一次切线不受间隔限制 */
     s_after_circle = 0U;
     s_circle_arm_ms = 0.0f;
@@ -120,6 +132,8 @@ void Task_Init(float line_vx, float turn_wz, float turn_time_s, float turn_timeo
     s_turn_confirm = 0U;
     s_turn_arm = 1U;
     s_arm_count = 0U;
+    s_turn_flip_enable = 0U;
+    s_delay_flip_cnt = 0U;
 
     Task_CircleReset();
     s_phase = TASK_PHASE_ROUTE_SELECT;
@@ -215,6 +229,52 @@ uint16_t Task_GetPhaseMs(void) {
     return s_phase_ms;
 }
 
+/* 红方第 3 条切线（出圈第一条）的兜底判据。
+ * 车身加大后，绕完一圈出场时车头容易对不准切点：红方正常切点是
+ * "最左 + 中间/右侧"，实测会表现为"右侧三路（S1/S2/S3）全黑"。
+ * 只对红方、只在圆上、且只在第 3 条（tan_total==2）生效，连续 2 拍才算，
+ * 避免把普通直道/拐角图案误当切线。 */
+#define TASK_RED_TAN3_N      2U
+
+static int Circle_RedThirdTan(void) {
+    if (s_route_side != 0U) {                 /* 只红方（0=红，1=蓝） */
+        s_red_tan3_cnt = 0U;
+        return 0;
+    }
+    if (s_circle_state != CIRCLE_RUN) {       /* 必须已经在圆上 */
+        s_red_tan3_cnt = 0U;
+        return 0;
+    }
+    if (s_circle_tan_total != 2U) {           /* 只认第 3 条（前两条 = 进圈） */
+        s_red_tan3_cnt = 0U;
+        return 0;
+    }
+    /* 关键：刚进圈时，进圈那条直线会从车的右侧扫过去，同样会出现
+     * {S1,S2,S3} 全黑。如果这里不设时间门槛，就会把"进圈直道的尾巴"
+     * 误记成第 3 条切线，真正的第 3 条变成第 4 条 → 圈还没绕完就判出圈，
+     * FINISH 的直角判据立刻在出口把车转走（红方是左转 90°）。
+     * 用 min_loop_ms 作为"至少绕了这么久"的下限，和出圈判据保持一致。 */
+    if (s_circle_ms < (float)s_circle_cfg.min_loop_ms) {
+        s_red_tan3_cnt = 0U;
+        return 0;
+    }
+
+    if (Gray_Check[0] && Gray_Check[1] && Gray_Check[2]) {
+        if (s_red_tan3_cnt < TASK_RED_TAN3_N) {
+            s_red_tan3_cnt++;
+        }
+    } else {
+        s_red_tan3_cnt = 0U;
+    }
+
+    return (s_red_tan3_cnt >= TASK_RED_TAN3_N) ? 1 : 0;
+}
+
+/* 切点释放去抖：图案要连续这么多拍都不是切点，才允许下一次上升沿。
+ * 车身加大后探头会在切点上停留/抖一下，1 拍低电平不能算"离开切点"。
+ * 3 拍 ≈ 30~45ms。 */
+#define TASK_TAN_RELEASE_N   3U
+
 /* 切点上升沿检测。每拍都要调（包括原地转弯期间），
  * 这样转弯结束后的第一拍不会凭空产生一个假边沿。 */
 static int Circle_TangentEdge(GrayCirclePattern_t pat, float dt) {
@@ -222,8 +282,32 @@ static int Circle_TangentEdge(GrayCirclePattern_t pat, float dt) {
         return 0;
     }
     int tan = (pat == Gray_Circle_Tangent) ? 1 : 0;
-    int rise = (tan && !s_circle_prev_tan) ? 1 : 0;
+    /* 每拍都调，保证"连续 2 拍"的计数在图案消失时会被清零 */
+    if (Circle_RedThirdTan() != 0) {
+        tan = 1;                              /* 红方第 3 条切线的兜底 */
+    }
+
+    int rise = 0;
+    if (tan) {
+        /* 上升沿必须满足：上一拍不是切点，且此前已连续 TASK_TAN_RELEASE_N 拍不是切点。
+         * 少了这道，同一条切线抖一下就会再算一次（转弯期间 splits 还没更新，
+         * 原来的 500ms 成对间隔规则此时是关的）。 */
+        if (!s_circle_prev_tan && s_tan_low_cnt >= TASK_TAN_RELEASE_N) {
+            rise = 1;
+        }
+        s_tan_low_cnt = 0U;
+    } else if (s_tan_low_cnt < 255U) {
+        s_tan_low_cnt++;
+    }
     s_circle_prev_tan = tan;
+
+    if (rise) {
+        /* 原地转弯期间扫到的图案不计：车没前进，是在同一位置来回扫。
+         * 只更新上面的 prev/去抖状态，不产生边沿。 */
+        if (s_state != TASK_LINE_FOLLOW) {
+            rise = 0;
+        }
+    }
 
     if (rise) {
         /* 最小间隔成对生效：第 1↔2 次（进圈）、第 3↔4 次（出圈）之间都要 >= tan_min_gap_ms。
@@ -347,11 +431,10 @@ static int Task_CirclePhaseActive(void) {
 }
 
 /* 通用直角转弯判据在哪些阶段开放。
- * 选路（ROUTE_SELECT）和沿路（ROUTE_RUN）阶段一律关闭：
- * 那两段的转向由阶段机自己发起，带红蓝镜像；
- * 通用判据只看原始灰度图案、不镜像，会在 ALL 凑齐之前抢先起转
- * （横向线先出现"四路黑"→ 被判成 TurnLeft/Right），导致蓝方也左转。
- * 只在 FINISH（隧道段）开放。 */
+ * 1/3 号路：选路（ROUTE_SELECT）和沿路（ROUTE_RUN）一律关闭，转向由阶段机自己发起、带红蓝镜像。
+ * 2 号路：ROUTE_RUN 里要判通道的 8 个直角弯，所以开放；但刚过选路 ALL 时先封锁
+ *         route_all_guard_ms，否则横线出口的单侧三黑会被当成直角弯。
+ * FINISH（隧道段）：开放。 */
 static int Task_TurnLogicEnabled(void) {
     if (s_mission_enabled) {
         /* 刚出圈的一小段时间内不判直角弯：
@@ -366,6 +449,13 @@ static int Task_TurnLogicEnabled(void) {
          * ROUTE_RUN 分支靠 BSP_Gray_TurnCountGet() >= 8 才能进 MIDTHREE，
          * 而转弯计数只在 Task_ExitTurn() 里累加 —— 这里不开，计数永远是 0，2 号路就卡死在 ROUTE_RUN。 */
         if (s_mission_cfg.route == 2U && s_phase == TASK_PHASE_ROUTE_RUN) {
+            /* 刚过选路 ALL：横线出口会先后出现单侧三黑（S3/S4/S5 或 S1/S2/S3），
+             * 正好命中 TurnLeft/TurnRight 模板，4 拍确认就会误起转。
+             * 先封锁 route_all_guard_ms，等整排探头完全离开横线再开通用判据。
+             * s_phase_ms 在切到 ROUTE_RUN 时清零，只在循迹状态累加。 */
+            if (s_phase_ms < s_mission_cfg.route_all_guard_ms) {
+                return 0;
+            }
             return 1;
         }
         /* 1/3 号路：交汇点之前（ROUTE_SELECT / ROUTE_RUN）不判直角，交给阶段机自己转 */
@@ -393,6 +483,16 @@ static int Task_TurnLogicEnabled(void) {
 #define TASK_TURN_DELAY_N          60
 #define TASK_TURN_DELAY_N_ROUTE3   75
 
+/* 直角弯确认拍数：图案要连续这么多拍都是同一种 TurnLeft/TurnRight 才起转。
+ * 这个数越大越保守：太小会被单拍毛刺误触发，太大又会"漏弯"——
+ * 因为真实图案经过拐角时中间常插几拍 Straight/All，一次不是 L/R 就清零重来。
+ * 它和"不漏弯"是同一个旋钮的两端，调之前先确认传感器读数本身是干净的。 */
+#define TASK_TURN_CONFIRM_N        4U
+
+/* 直行延时里的方向保险：连续多少拍看到"反方向"图案才翻方向。
+ * 3 拍 ≈ 30~45ms，只纠正明显反了的情况，避免被单拍毛刺带跑。 */
+#define TASK_DELAY_FLIP_N          3U
+
 static void Task_StartTurnEx(int left, float wz, float time_s, int delay_n) {
     float margin = s_turn_to_def - s_turn_time_def;   /* 默认余量，通常 0.5s */
 
@@ -407,6 +507,8 @@ static void Task_StartTurnEx(int left, float wz, float time_s, int delay_n) {
     s_turn_confirm = 0U;
     s_turn_arm = 0U;
     s_all_turn_cnt = 0U;
+    s_turn_flip_enable = 0U;      /* 默认不做延时纠偏；Task_StartTurn 会单独打开 */
+    s_delay_flip_cnt = 0U;
     /* delay_n > 0 时用调用方给的值，否则用默认 60 拍 */
     s_turn_delay_time = (delay_n > 0) ? delay_n : TASK_TURN_DELAY_N;
     s_turn_timer = 0.0f;
@@ -417,6 +519,42 @@ static void Task_StartTurnEx(int left, float wz, float time_s, int delay_n) {
 
 static void Task_StartTurn(int left) {
     Task_StartTurnEx(left, 0.0f, 0.0f, 0);
+    /* 通用直角弯才允许"直行延时里看到反方向就翻方向"。
+     * 阶段机自己发起的转弯（1/3 号路、MIDTHREE）走 Task_StartTurnEx，不受影响。 */
+    s_turn_flip_enable = 1U;
+}
+
+/* 直行延时期间的方向保险。
+ * 起转前先直行 TASK_TURN_DELAY_N 拍越过路口，这段时间里如果连续
+ * TASK_DELAY_FLIP_N 拍看到"反方向"的直角图案，就把本次转弯方向翻过来；
+ * 剩余延时继续走，真正起转时按新方向转。
+ * 全白（五路都不压黑）视为没有信息：不计数、也不清零。
+ * 其它图案（Straight / ALL / Lost）会打断"连续"，计数清零。 */
+static void Task_DelayFlipCheck(TaskGrayState_t gray) {
+    TaskGrayState_t other;
+
+    if (s_turn_flip_enable == 0U) {
+        return;
+    }
+
+    if (Gray_Check[0] == 0 && Gray_Check[1] == 0 && Gray_Check[2] == 0 &&
+        Gray_Check[3] == 0 && Gray_Check[4] == 0) {
+        return;                     /* 全白：没有方向信息，保持计数不动 */
+    }
+
+    other = (s_state == TASK_TURN_LEFT) ? TaskGray_TurnRight : TaskGray_TurnLeft;
+    if (gray == other) {
+        if (s_delay_flip_cnt < TASK_DELAY_FLIP_N) {
+            s_delay_flip_cnt++;
+        }
+    } else {
+        s_delay_flip_cnt = 0U;
+    }
+
+    if (s_delay_flip_cnt >= TASK_DELAY_FLIP_N) {
+        s_delay_flip_cnt = 0U;
+        s_state = (s_state == TASK_TURN_LEFT) ? TASK_TURN_RIGHT : TASK_TURN_LEFT;
+    }
 }
 
 /* 阶段机推进一拍：只在 LINE_FOLLOW 时调用 */
@@ -530,7 +668,7 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
             s_phase_cnt = 0U;
             /* 交汇点之后这一转：蓝方左转、红方右转（镜像）
              * 0.45 rad/s × 1.1 s ≈ 28° */
-            Task_StartTurnEx(Task_MirrorLeft(0), 0.45f, 1.1f, 0);
+            Task_StartTurnEx(Task_MirrorLeft(0), 0.5f, 1.1f, 0);
             s_phase = TASK_PHASE_CIRCLE;
             s_phase_ms = 0U;
             s_light_armed = 1U;
@@ -651,7 +789,7 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
 
         /* 武装取消：只要当前阶段允许判直角，就视为已武装。
          * 原来的"连续 5 拍中间压黑直线"门槛会漏掉出圈后紧跟的横向线，
-         * 现在只靠后面"图案连续 3 拍"这一道确认来防误触发。 */
+         * 现在只靠后面"图案连续 TASK_TURN_CONFIRM_N 拍"这一道确认来防误触发。 */
         s_turn_arm = 1U;
         s_arm_count = 0U;
 
@@ -674,14 +812,14 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
         }
 
         if (s_turn_arm != 0U && (gray == TaskGray_TurnLeft || gray == TaskGray_TurnRight)) {
-            if (s_turn_confirm < 10U) {
+            if (s_turn_confirm < TASK_TURN_CONFIRM_N) {
                 s_turn_confirm++;
             }
         } else {
             s_turn_confirm = 0U;
         }
 
-        if (s_turn_arm != 0U && s_turn_confirm >= 3U) {
+        if (s_turn_arm != 0U && s_turn_confirm >= TASK_TURN_CONFIRM_N) {
             /* 线往哪边拐就往哪边转，这是车身坐标，不做红蓝镜像 */
             Task_StartTurn(gray == TaskGray_TurnLeft);
         }
@@ -689,6 +827,7 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
 
     case TASK_TURN_LEFT:
         if (s_turn_delay_time > 0) {
+            Task_DelayFlipCheck(gray);      /* 可能把 s_state 翻成 TASK_TURN_RIGHT */
             if (!s_boost_done) out.vx = s_line_vx;
             else out.vx = 0.08f;
             s_turn_delay_time -= 1;
@@ -700,6 +839,7 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
 
     case TASK_TURN_RIGHT:
         if (s_turn_delay_time > 0) {
+            Task_DelayFlipCheck(gray);      /* 可能把 s_state 翻成 TASK_TURN_LEFT */
             if (!s_boost_done) out.vx = s_line_vx;
             else out.vx = 0.08f;
             s_turn_delay_time -= 1;

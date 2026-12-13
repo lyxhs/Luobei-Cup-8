@@ -19,8 +19,8 @@
  * 以前这两项写的是旧底板的 0.115 / 0.170，而且从未被引用过（Mecanum_Init 里写死），
  * 现在已改为引用本宏，改这里就是改运动学。 */
 #define CFG_WHEEL_RADIUS         0.026f   /* 车轮半径 m，决定转速换算成车速 */
-#define CFG_HALF_WHEELBASE       0.0575f  /* 前后轮中心距的一半 m */
-#define CFG_HALF_TRACK           0.090f   /* 左右轮中心距的一半 m */
+#define CFG_HALF_WHEELBASE       0.105f  /* 前后轮中心距的一半 m */
+#define CFG_HALF_TRACK           0.125f   /* 左右轮中心距的一半 m */
 
 /* ==================== 3. 限速 ==================== */
 #define CFG_MAX_LINEAR_MPS       0.10f    /* 整车最大平移速度 m/s */
@@ -110,18 +110,23 @@
 
 /* ==================== 10. 路线选择（任务阶段机）==================== */
 /* 路线号 1=左边通道 2=中间直行 3=右边通道（红方；蓝方整体镜像） */
-#define CFG_ROUTE_CONFIRM_N  3    /* 标记确认拍数（10ms/拍），防压线抖动误判 */
+#define CFG_ROUTE_CONFIRM_N  2    /* 标记确认拍数（10ms/拍），防压线抖动误判 */
 #define CFG_ROUTE_DEFAULT    2    /* 当前固定走 2 号路（1左 2直 3右，红方视角） */
 #define CFG_ROUTE_WAIT_MS    3000 /* 发车后最多等号码牌多久，超时按回退路线走 */
 #define CFG_ROUTE_RUN_GUARD_MS 5000 /* 选路（拐上横线）之后多久内禁止判交汇点，0=不封锁 */
+/* 选路 ALL 之后，通用直角判据先封锁这么久（2 号路）。
+ * ALL 是横线，车离开时如果有一点偏航，会先出现单侧三黑（S3/S4/S5 或 S1/S2/S3），
+ * 正好命中 TurnLeft/TurnRight 模板，4 拍确认就会误起转。
+ * 500ms @0.17m/s ≈ 8.5cm，够整排探头离开横线；0 = 不封锁。 */
+#define CFG_ROUTE_ALL_GUARD_MS 500
 #define CFG_FINISH_VX        0.2f /* 出圈再转完直角弯后巡航的速度 m/s，0=不提速
                                      * 原 0.4，按"减小 1/3"改为 0.4×2/3 = 0.267 */
 
 /* ==================== 11. 遥控（LoRa，bsp_rc_link）==================== */
 #define CFG_RC_STICK_MAX         1000     /* 摇杆满杆的原始读数 */
-#define CFG_RC_VX_MAX            0.50f    /* 手动模式满杆前进/后退速度 m/s */
+#define CFG_RC_VX_MAX            1.00f    /* 手动模式满杆前进/后退速度 m/s */
 #define CFG_RC_VY_MAX            0.00f    /* 手动模式满杆左右横移速度 m/s */
-#define CFG_RC_WZ_MAX            1.00f    /* 手动模式满杆自转角速度 rad/s */
+#define CFG_RC_WZ_MAX            1.50f    /* 手动模式满杆自转角速度 rad/s */
 #define CFG_RC_TAKEOVER_TH       80       /* 摇杆推过这个幅度就切成手动模式 */
 #define CFG_RC_TAKEBACK_MS       10000     /* 摇杆回中保持这么久自动交回循迹 */
 #define CFG_RC_LOST_STOP_MS       200      /* 失联后停车多久转回自动循迹（0 = 立即回自动） */
@@ -201,7 +206,7 @@
 /* ==================== 14. 场地方位（红蓝方）==================== */
 /* 红方：建筑区在左、中轴线在右；蓝方完全镜像。比赛抽签后现场设定。
  * 只在遥控器待机（STANDBY）时长按 K8 切换，自动阶段中按键无效。 */
-#define CFG_TEAM_SIDE_DEFAULT     1       /* 上电默认：0 = 红方，1 = 蓝方（当前=蓝方） */
+#define CFG_TEAM_SIDE_DEFAULT     0     /* 上电默认：0 = 红方，1 = 蓝方（当前=蓝方） */
 #define CFG_SIDE_KEY              0x10    /* 遥控器 K8（PA6，bit4） */
 #define CFG_SIDE_HOLD_MS          1500    /* 按住多久算一次换边 */
 #define CFG_SIDE_STICK_TH         200     /* 摇杆回中判定阈值（满杆1000）；太小会被中位漂移挡住按键 */
