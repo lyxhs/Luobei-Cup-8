@@ -49,6 +49,9 @@ typedef struct {
 /* 复位舵机状态与总线，不产生动作 */
 void Servo_Init(void);
 
+/* 启动时独占总线。仅模式 1 下发送复位角，返回模式，0 表示通信失败。 */
+uint8_t Servo_TryBootAngle(uint8_t id, float deg, uint16_t time_ms);
+
 /* 主循环每拍调用，发队列指令、收回复，不阻塞 */
 void Servo_Task(void);
 

@@ -34,7 +34,6 @@ ENABLE_DISPLAY = True        # 不看画面时关掉，能省背光和送显的�
 SNAP_FLAG = "/tmp/snap.flag"  # touch 一下就存一张当前画面
 SNAP_PATH = "/tmp/snap.jpg"
 
-
 class ColorJudge:
     def __init__(self):
         self.enable = True
@@ -154,7 +153,6 @@ class ColorJudge:
             return None
         return best
 
-
 class MainUart:
     # 帧：AA 55 LEN CMD DATA... CRC8，LEN 是 DATA 字节数
     # 灯色和心跳都是 1 字节数据，所以固定 6 字节，例如灭：AA 55 01 22 00 EF
@@ -257,7 +255,6 @@ class MainUart:
                 print("[串口] 心跳发送失败:", e)
                 self._tx_error = True
 
-
 detector = nn.YOLOv5(model=model_path)
 cam = camera.Camera(detector.input_width(),
                     detector.input_height(),
@@ -273,7 +270,6 @@ print(f"[启动] 模型输入 {detector.input_width()}x{detector.input_height()}
       f"类别 {detector.labels}")
 print(f"[启动] 颜色判断={'开' if ENABLE_COLOR_JUDGE else '关'}")
 
-
 def encode_objs(objs):
     # 2B x, 2B y, 2B w, 2B h, 2B class, 4B score，发给 MaixVision
     body = b''
@@ -282,7 +278,6 @@ def encode_objs(objs):
                             obj.x, obj.y, obj.w, obj.h,
                             obj.class_id, obj.score)
     return body
-
 
 _last_seen_ms = 0             # 上一次判出颜色的时刻
 _send_code = MainUart.OFF     # 当前要发的码

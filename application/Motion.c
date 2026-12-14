@@ -77,7 +77,11 @@ volatile int Rc_Arm_Val = 0;               /* 右摇杆上下原始 -1000~1000�
 
 /* 舵机观测口 */
 volatile float Servo_Cmd_Angle_Val  = 135.0f;  /* 1 号：右摇杆左右换算出的目标角度 */
-volatile int   Servo_Cmd_En_Val     = 0;       /* 1 = 遥控在线，允许摇杆控舵机 */
+volatile int   Servo_Cmd_En_Val     = 0;       /* 1 = 遥控在线且底座已就绪 */
+volatile int   Servo1_Boot_Mode_Val = 0;       /* 0 未读到，1 位置模式，其他模式禁止底座动作 */
+volatile int   Servo2_Boot_Mode_Val = 0;       /* 同上，控制大臂 */
+volatile uint32_t Servo1_Boot_Ms_Val = 0;     /* 从舵机初始化到复位指令发完，0 表示未成功发送 */
+volatile uint32_t Servo2_Boot_Ms_Val = 0;
 volatile float Servo2_Cmd_Angle_Val = 90.0f;   /* 2 号：右摇杆上下换算出的目标角度 */
 volatile int   Servo3_Spin_Dir_Val  = 0;        /* 3 号：0=停，1=顺时针(K6)，-1=逆时针(K5) */
 volatile int   Servo4_Spin_Dir_Val  = 0;        /* 4 号：0=停，1=顺时针(K3)，-1=逆时针(K4) */
@@ -131,6 +135,41 @@ void Motor_Get_Speed(int id) {
     Motor_Speed[id] = BSP_Motor_GetSpeedRpm(id);
 }
 
+static void Servo_Boot(void) {
+    uint32_t start = HAL_GetTick();
+    Servo_Init();
+    Servo1_Boot_Mode_Val = Servo2_Boot_Mode_Val = 0;
+    Servo1_Boot_Ms_Val = Servo2_Boot_Ms_Val = 0;
+    uint32_t next_poll = CFG_SERVO_BOOT_DELAY_MS;
+    while (next_poll < CFG_SERVO_BOOT_TIMEOUT_MS) {
+        uint32_t elapsed = HAL_GetTick() - start;
+        if (elapsed < next_poll) {
+            HAL_Delay(next_poll - elapsed);
+        }
+        elapsed = HAL_GetTick() - start;
+        if (elapsed >= CFG_SERVO_BOOT_TIMEOUT_MS) break;
+        next_poll = elapsed + CFG_SERVO_BOOT_POLL_MS;
+
+        if (Servo1_Boot_Mode_Val == 0) {
+            Servo1_Boot_Mode_Val = Servo_TryBootAngle(CFG_SERVO_CTRL_ID,
+                                                      CFG_SERVO_BOOT_ANGLE, CFG_SERVO_MOVE_MS);
+            if (Servo1_Boot_Mode_Val == 1) {
+                Servo_Cmd_Angle_Val = CFG_SERVO_BOOT_ANGLE;
+                Servo1_Boot_Ms_Val = HAL_GetTick() - start;
+            }
+        }
+        if (Servo2_Boot_Mode_Val == 0 && HAL_GetTick() - start < CFG_SERVO_BOOT_TIMEOUT_MS) {
+            Servo2_Boot_Mode_Val = Servo_TryBootAngle(CFG_SERVO2_ID,
+                                                      CFG_SERVO2_BOOT_ANGLE, CFG_SERVO2_MOVE_MS);
+            if (Servo2_Boot_Mode_Val == 1) {
+                Servo2_Cmd_Angle_Val = CFG_SERVO2_BOOT_ANGLE;
+                Servo2_Boot_Ms_Val = HAL_GetTick() - start;
+            }
+        }
+        if (Servo1_Boot_Mode_Val != 0 && Servo2_Boot_Mode_Val != 0) break;
+    }
+}
+
 void Motor_Init(void) {
     BSP_Motor_Init();
     BSP_Gray_Init();
@@ -168,9 +207,7 @@ void Motor_Init(void) {
     Imu_AccId_Val = (int)imu_id.acc_id;
     Imu_GyrId_Val = (int)imu_id.gyro_id;
 
-    Servo_Init();
-    (void)Servo_SetMode(CFG_SERVO_CTRL_ID, 1u);   /* 1 号舵机上电设成位置模式 */
-    (void)Servo_SetMode(CFG_SERVO2_ID, 1u);       /* 2 号舵机上电设成位置模式 */
+    Servo_Boot();
 }
 
 void Motor_Running(void) {
@@ -457,8 +494,8 @@ void Tracking_Motion(void) {
     static uint32_t s_route_t0 = 0;
 
     /* 右摇杆左右控 1 号舵机：与运动模式无关，遥控在线即生效；死区内保持位置。 */
-    Servo_Cmd_En_Val = (rc.alive != 0u) ? 1 : 0;
-    if (rc.alive != 0u &&
+    Servo_Cmd_En_Val = (rc.alive != 0u && Servo1_Boot_Mode_Val == 1);
+    if (Servo_Cmd_En_Val &&
         (rc.vy > CFG_SERVO_STICK_DEAD || rc.vy < -CFG_SERVO_STICK_DEAD)) {
         float f = (float)rc.vy / (float)CFG_RC_STICK_MAX;
         Servo_Cmd_Angle_Val = CFG_SERVO_ANGLE_MIN +
@@ -472,8 +509,8 @@ void Tracking_Motion(void) {
         }
     }
 
-    /* 右摇杆上下控 2 号舵机：与运动模式无关，遥控在线即生效；死区内保持位置。 */
-    if (rc.alive != 0u &&
+    /* 右摇杆上下控 2 号舵机，启动时已确认位置模式才允许发送角度。 */
+    if (rc.alive != 0u && Servo2_Boot_Mode_Val == 1 &&
         (rc.arm > CFG_SERVO2_STICK_DEAD || rc.arm < -CFG_SERVO2_STICK_DEAD)) {
         float f = (float)rc.arm / (float)CFG_RC_STICK_MAX;
         Servo2_Cmd_Angle_Val = CFG_SERVO2_ANGLE_MIN +
