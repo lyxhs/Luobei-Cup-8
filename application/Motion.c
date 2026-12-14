@@ -386,22 +386,16 @@ static void Servo4_Key_Spin(RcLinkData_t rc) {
 }
 
 static uint8_t Light_Gate(VisionState_t vis) {
-    static uint8_t s_hold = 0;
-
-    if (vis.alive == 0u) {          /* 视觉掉线按无灯处理，不拦车 */
-        s_hold = 0;
+    /* 规则：看到红灯就停；其他一切情况（绿/黄/灭/视觉掉线）都正常行驶。
+     * 原逻辑：黄灯和灭会保持上一次状态，而且要求 Task_GetLightArmed() 解锁；
+     * 现在只按"当前这一拍是不是红"决定，不再锁存、也不再等解锁。 */
+    if (CFG_VISION_LIGHT_ENABLE == 0) {
         return 0;
     }
-    if (CFG_VISION_LIGHT_ENABLE == 0 || Task_GetLightArmed() == 0u) {
-        s_hold = 0;
+    if (vis.alive == 0u) {          /* 视觉掉线：收不到红灯，按正常行驶 */
         return 0;
     }
-    if (vis.color == VISION_COLOR_RED) {
-        s_hold = 1;
-    } else if (vis.color == VISION_COLOR_GREEN) {
-        s_hold = 0;
-    }
-    return s_hold;
+    return (vis.color == VISION_COLOR_RED) ? 1u : 0u;
 }
 
 void Tracking_Motion(void) {
