@@ -14,11 +14,12 @@ import time as pytime
 # ---------------- 配置 ----------------
 # 模型优先用同目录那份（MaixVision 跑的时候会把它放到 /tmp，所以这里主要靠设备路径）
 _HERE = os.path.dirname(os.path.abspath(__file__))
-MODEL = os.path.join(_HERE, "model_335236.mud")
-if not os.path.exists(MODEL):
-    MODEL = "/root/models/335236/model_335236.mud"
+# 333104 是验证过能用的那版；335236 在 MaixHub 上量化塌陷了（永远输出同一个类）
+MODEL = os.path.join(_HERE, "model_333104.mud")
 if not os.path.exists(MODEL):
     MODEL = "/root/models/333104/model_333104.mud"
+if not os.path.exists(MODEL):
+    MODEL = "/root/models/335236/model_335236.mud"
 
 CAM_W, CAM_H = 640, 480
 
@@ -151,39 +152,30 @@ def softmax(logits):
     return [v / s for v in e]
 
 
-def _prob_list(ret):
-    """classify 的返回值可能是 [概率...]，也可能是 [(下标, 数值)...]，统一成概率列表"""
-    if not ret:
-        return []
-    first = ret[0]
-    if isinstance(first, (tuple, list)):
-        vals = [float(item[1]) for item in ret]
-        total = sum(vals)
-        if total <= 0:
-            return []
-        if abs(total - 1.0) < 0.01:
-            return vals
+def classify_square(sq):
+    """classify 有滞后：第一张返回全 0，必须连调两次取第二次
+    返回的是 [(类别下标, 数值), ...] 且按数值从大到小排，不能拿位置当类别"""
+    im = sq.copy()
+    classifier.classify(im, softmax=False)
+    ret = classifier.classify(im, softmax=False) or []
+    per = {}
+    for item in ret:
+        if isinstance(item, (tuple, list)) and len(item) >= 2:
+            per[int(item[0])] = float(item[1])
+        else:
+            per[len(per)] = float(item)
+    n = len(classifier.labels) or (max(per) + 1 if per else 0)
+    vals = [per.get(i, 0.0) for i in range(n)]
+    total = sum(vals)
+    if total <= 0:
+        return None, 0.0
+    if abs(total - 1.0) > 0.01:            # 还是 logits，先转成概率
         m = max(vals)
         e = [math.exp(v - m) for v in vals]
         s = sum(e) or 1.0
-        return [v / s for v in e]
-    vals = [float(v) for v in ret]
-    total = sum(vals)
-    if abs(total - 1.0) < 0.01:
-        return vals
-    return softmax(vals)
-
-
-def classify_square(sq):
-    """classify 有滞后：第一张返回全 0，必须连调两次取第二次"""
-    im = sq.copy()
-    classifier.classify(im, softmax=False)
-    probs = _prob_list(classifier.classify(im, softmax=False))
-    if not probs:
-        return None, 0.0
-    idx = max(range(len(probs)), key=lambda i: probs[i])
-    label = str(classifier.labels[idx]) if 0 <= idx < len(classifier.labels) else None
-    return label, probs[idx]
+        vals = [v / s for v in e]
+    idx = max(range(n), key=lambda i: vals[i])
+    return str(classifier.labels[idx]), vals[idx]
 
 
 # ---------------- 串口 ----------------

@@ -1,0 +1,11 @@
+#!/bin/sh
+# /etc/init.d/S99cam_digit_demo —— 开机自启动数字牌 demo
+# 关掉它：把本文件移出 /etc/init.d（不要只改名为 .off，rcS 用 S??* 通配会把 .off 也算进去）
+#   mv /etc/init.d/S99cam_digit_demo /root/disabled_S99cam_digit_demo
+case "$1" in
+start)
+  ln -sf /dev/ttyS0 /dev/ttys0
+  sleep 30
+  sh /root/startdemo.sh >> /tmp/startdemo.log 2>&1
+  ;;
+esac
