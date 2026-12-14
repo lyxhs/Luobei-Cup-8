@@ -173,6 +173,19 @@
 #define CFG_SERVO2_SEND_MS        120     /* 角度指令下发周期 ms，避免总线拥塞 */
 #define CFG_SERVO2_MOVE_MS        200     /* 舵机转到目标角度的用时 ms */
 
+/* 上电复位角：确认位置模式后，固件会显式把 1/2 号舵机送到这两个角度
+ * （0~270°，单位同 Servo_SetAngle）。默认的"回中"是 135°。
+ *
+ * 方向：数值变大是一个方向、变小是另一个方向，哪边是"顺时针"取决于舵机装配朝向。
+ * 实测这颗是反的，所以用 135 - 偏移：195→75、155→115。
+ * 如果以后装法变了，两个数在 0~270 内对调即可。 */
+#define CFG_SERVO_BOOT_ANGLE      75.0f   /* 1 号：能动的那个位置（135 会顶死） */
+#define CFG_SERVO2_BOOT_ANGLE     115.0f  /* 2 号 */
+
+/* 两颗舵机共用启动时限，含初始等待。每轮只查询还没回复的 ID。 */
+#define CFG_SERVO_BOOT_DELAY_MS   500u
+#define CFG_SERVO_BOOT_POLL_MS    100u
+#define CFG_SERVO_BOOT_TIMEOUT_MS 3000u
 /* 3 号舵机：长按 K6 顺时针 / 长按 K5 逆时针连续转，松手停。
  * K5/K6 与 KEY_PROBE 的 ID003/004 点动互斥，探针启用时会屏蔽这两个键。 */
 #define CFG_SERVO3_KEY_SPIN       1      /* 1 = 启用长按旋转；改 ID 验证时可改 0 释放 K5/K6 */

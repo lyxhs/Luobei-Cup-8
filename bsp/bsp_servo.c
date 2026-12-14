@@ -163,7 +163,10 @@ static uint8_t extract_frame(const char *buf, uint8_t n, uint8_t skip,
     if (i >= n) return 0u;
 
     uint8_t start = i;
-    while (i < n && buf[i] != '!') i++;
+    while (i < n && buf[i] != '!') {
+        if (buf[i] == '#') start = i;  /* 发射期间可能只收到回显的第一个字节 */
+        i++;
+    }
     if (i >= n) return 0u;
 
     uint8_t len = (uint8_t)(i - start + 1u);
@@ -174,18 +177,29 @@ static uint8_t extract_frame(const char *buf, uint8_t n, uint8_t skip,
     return 1u;
 }
 
-static void parse_frame(const char *fr)
+static void parse_frame(const char *fr, uint8_t fallback_id)
 {
-    if (fr[1] < '0' || fr[1] > '9' || fr[2] < '0' || fr[2] > '9'
-        || fr[3] < '0' || fr[3] > '9') {
-        return;
+    if (fr[0] != '#') return;
+
+    uint8_t id;
+    const char *b;
+
+    if (fr[1] >= '0' && fr[1] <= '9' && fr[2] >= '0' && fr[2] <= '9'
+        && fr[3] >= '0' && fr[3] <= '9') {
+        if (fr[1] != '0' || fr[2] != '0') return;  /* 本车只有 001~004 */
+        id = (uint8_t)((fr[1] - '0') * 100 + (fr[2] - '0') * 10 + (fr[3] - '0'));
+        b = fr + 4;
+    } else {
+        id = fallback_id;
+        b = fr + 1;
     }
-    uint8_t id = (uint8_t)((fr[1] - '0') * 100 + (fr[2] - '0') * 10 + (fr[3] - '0'));
     if (id < 1u || id > SERVO_ID_MAX) return;
+    if (fallback_id != 0u && id != fallback_id) return;
+    if (strncmp(b, "MOD", 3) == 0 &&
+        (b[3] < '1' || b[3] > '8' || b[4] != '!')) return;
 
     uint8_t k = (uint8_t)(id - 1u);
     uint8_t mask = (uint8_t)(1u << k);
-    const char *b = fr + 4;
 
     Servo_State.online_mask |= mask;
 
@@ -284,7 +298,17 @@ void Servo_Task(void)
             skip = s_sent_len;                          /* 丢掉回显 */
         }
         if (extract_frame(s_rx, s_rx_len, skip, fr, sizeof(fr))) {
-            parse_frame(fr);
+            /* 回复里可能不带 ID，用刚发出去那条指令的 ID 兜底 */
+            uint8_t asked = 0u;
+            if (s_sent_len >= 4u && s_sent[0] == '#' &&
+                s_sent[1] >= '0' && s_sent[1] <= '9' &&
+                s_sent[2] >= '0' && s_sent[2] <= '9' &&
+                s_sent[3] >= '0' && s_sent[3] <= '9') {
+                asked = (uint8_t)((s_sent[1] - '0') * 100 +
+                                  (s_sent[2] - '0') * 10 +
+                                  (s_sent[3] - '0'));
+            }
+            parse_frame(fr, asked);
         } else if (s_expect != 0u) {
             Servo_State.timeouts++;
             Servo_State.last_err = 1u;
@@ -443,6 +467,33 @@ int Servo_ReadMode(uint8_t id)
     char cmd[12];
     build_read(cmd, id, "MOD");
     return enqueue(cmd, 1u, 0u);
+}
+
+/* 启动时连续收字节，避免主循环 9ms 延时丢失 115200 波特率的短回复。 */
+static int run_boot_job(void)
+{
+    Servo_State.last_err = 0u;
+    do {
+        Servo_Task();
+    } while (s_state == SERVO_ST_RX);
+    return Servo_State.last_err;
+}
+
+uint8_t Servo_TryBootAngle(uint8_t id, float deg, uint16_t time_ms)
+{
+    if (id < 1u || id > SERVO_ID_MAX || s_qn != 0u || s_state != SERVO_ST_IDLE) {
+        return 0u;
+    }
+    uint8_t mask = (uint8_t)(1u << (id - 1u));
+    Servo_State.mode_valid &= (uint8_t)~mask;
+    if (Servo_ReadMode(id) != 0 || run_boot_job() != 0 ||
+        (Servo_State.mode_valid & mask) == 0u) return 0u;
+
+    uint8_t mode = Servo_State.mode[id - 1u];
+    if (mode != 1u) return mode;
+    /* 已读回模式 1，ensure_mode 会直接放行，避免重复 PMOD 触发回中。 */
+    if (Servo_SetAngle(id, deg, time_ms) != 0 || run_boot_job() != 0) return 0u;
+    return mode;
 }
 
 int Servo_ReadStatus(uint8_t id)
