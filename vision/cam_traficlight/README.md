@@ -1,4 +1,4 @@
-# light1.5 — MaixCAM 红绿灯识别
+# light1.6 — MaixCAM 红绿灯识别
 
 视觉组在 **MaixCAM** 上跑的红绿灯识别程序：YOLO 找灯牌 → HSV 二次判色 → 串口发给电控 STM32。
 
@@ -20,7 +20,7 @@
 
 | 项 | 值 |
 |---|---|
-| 模型 ID | 333606（light1.5） |
+| 模型 ID | 333606（light1.6） |
 | 类别 | `green`, `red`, `yellow`（**顺序是 0/1/2，见下方注意事项**） |
 | 输入 | 224 × 224 RGB |
 | 参数量 | 7,027,720（yolov5s 量级） |
@@ -30,11 +30,11 @@
 
 ```bash
 # 1) 整个文件夹传到设备（路径随意，建议跟设备上现有一致）
-scp -r light1.5 root@10.182.88.1:/root/detector_traficlight/
+scp -r light1.6 root@10.182.88.1:/root/detector_traficlight/
 
 # 2) 跑
 ssh root@10.182.88.1
-cd /root/detector_traficlight/light1.5
+cd /root/detector_traficlight/light1.6
 python3 main.py
 ```
 
@@ -110,7 +110,7 @@ HSV 阈值在 `ColorJudge.__init__` 里（`v_highlight` / `s_min` / `h_red` / `h
 
 | 谁 | 路径 | 协议 |
 |---|---|---|
-| 本程序（红绿灯） | `/root/mine_main.py` | `AA 55 CMD DATA`（4 字节） |
+| 本程序（红绿灯） | `/root/mine_main.py` | `AA 55 LEN CMD DATA CRC8`（6 字节） |
 | 队里数字识别 | `/root/web_test.py` | `AA <code> 55`（旧） |
 
 用 `tools/vision_switch.sh` 切换：

@@ -42,11 +42,12 @@ main.py 是红绿灯程序本身，它得先被启动，里面的代码才会执
     UART_DEV       默认 /dev/ttyS1
     UART_BAUD      默认 115200
     DIGIT_PATTERN  号码牌程序的进程特征，默认 web_test.py
-    MAIN_SCRIPT    红绿灯程序路径，默认 /root/mine_main.py
-    MAIN_PATTERN   红绿灯程序的进程特征，默认 mine_main.py
+    MAIN_SCRIPT    红绿灯程序路径，不填则自动查找
+    MAIN_PATTERN   红绿灯程序的进程特征，不填则用文件名
 """
 
 import argparse
+import glob
 import os
 import signal
 import subprocess
@@ -64,7 +65,6 @@ UART_PINMAP = {
     "/dev/ttyS0": ("A16", "UART0_TX", "A17", "UART0_RX"),
 }
 
-
 def _build_baud_const():
     """把 115200 这类数字映射成 termios.B115200，缺哪个就跳过哪个。"""
     try:
@@ -78,12 +78,16 @@ def _build_baud_const():
             table[rate] = getattr(termios, name)
     return table
 
-
 BAUD_CONST = _build_baud_const()
 
 DIGIT_PATTERN = os.environ.get("DIGIT_PATTERN", "web_test.py")
-MAIN_SCRIPT = os.environ.get("MAIN_SCRIPT", "/root/mine_main.py")
-MAIN_PATTERN = os.environ.get("MAIN_PATTERN", "mine_main.py")
+
+# 路径和进程名都不写死，启动时按候选列表找（见 pick_main_script）
+_MAIN_ENV = os.environ.get("MAIN_SCRIPT", "").strip()
+_MAIN_PATTERN_ENV = os.environ.get("MAIN_PATTERN", "").strip()
+_HERE = os.path.dirname(os.path.abspath(__file__))
+MAIN_SCRIPT = ""
+MAIN_PATTERN = ""
 
 TRIGGER_CMD = 0x21        # 板子 -> 视觉：开始识别
 TRIGGER_DATA = 0x01       # DATA=0x01 表示"开始"
@@ -94,16 +98,34 @@ CAMERA_RELEASE_MS = 1200  # 杀掉旧程序后，等它把相机和 VI 缓冲释
 MAX_RESTART = 5           # main.py 崩了最多重起几次
 RESTART_DELAY = 2.0       # 每次重起的间隔
 
-
 # ---------------------------------------------------------------- 工具
 
 def now_str():
     return time.strftime("%H:%M:%S")
 
-
 def log(msg):
     print("[{}] {}".format(now_str(), msg), flush=True)
 
+def pick_main_script():
+    """找红绿灯程序，返回 (路径, 进程特征)。"""
+    cands = []
+    if _MAIN_ENV:
+        cands.append(_MAIN_ENV)
+    cands += [
+        "/root/mine_main.py",
+        "/root/main.py",
+        os.path.join(_HERE, "main.py"),
+    ]
+    cands += sorted(glob.glob("/root/detector_traficlight/*/main.py"))
+    cands += sorted(glob.glob("/root/light*/main.py"))
+    for path in cands:
+        if path and os.path.isfile(path):
+            if _MAIN_ENV and path != _MAIN_ENV:
+                log("MAIN_SCRIPT={} 不存在，改用 {}".format(_MAIN_ENV, path))
+            return path, (_MAIN_PATTERN_ENV or os.path.basename(path))
+    return (_MAIN_ENV or "/root/mine_main.py"), (_MAIN_PATTERN_ENV or "mine_main.py")
+
+MAIN_SCRIPT, MAIN_PATTERN = pick_main_script()
 
 def crc8(body):
     """CRC8：多项式 0x07、初值 0x00。与固件视同一份算法。"""
@@ -114,7 +136,6 @@ def crc8(body):
             crc = ((crc << 1) ^ 0x07) & 0xFF if (crc & 0x80) else (crc << 1) & 0xFF
     return crc
 
-
 def proc_cmdline(pid):
     """读 /proc/<pid>/cmdline 拿到完整命令行（比 ps 可靠，ps 会截断）。"""
     try:
@@ -123,7 +144,6 @@ def proc_cmdline(pid):
     except Exception:
         return ""
     return raw.replace(b"\x00", b" ").decode("utf-8", "ignore").strip()
-
 
 def find_pids(pattern):
     """按命令行子串找进程号，跳过自己和守候脚本本身。
@@ -150,10 +170,8 @@ def find_pids(pattern):
             found.append(pid)
     return found
 
-
 def proc_running(pattern):
     return bool(find_pids(pattern))
-
 
 def setup_pinmux(dev):
     """把串口引脚切到复用功能。
@@ -181,7 +199,6 @@ def setup_pinmux(dev):
     except Exception as exc:
         log("设置引脚复用失败：{}".format(exc))
         return False
-
 
 def setup_raw(fd):
     """把串口设成 raw 模式 + 明确波特率。
@@ -213,7 +230,6 @@ def setup_raw(fd):
     except Exception as exc:      # 没有 termios 也不致命，只是可能收不到
         log("设置 raw 模式失败（{}），继续".format(exc))
         return False
-
 
 # ---------------------------------------------------------------- 帧解析
 
@@ -264,7 +280,6 @@ class FrameParser:
         del b[:total]
         return (cmd, data, ok)
 
-
 # ---------------------------------------------------------------- 动作
 
 def stop_digit(dry):
@@ -298,12 +313,14 @@ def stop_digit(dry):
     log("警告：号码牌程序 10 秒还没退出，继续尝试启动红绿灯")
     return False
 
-
 def start_main(dry):
     """后台起红绿灯程序，日志追加到 /tmp/mine.log。"""
+    global MAIN_SCRIPT, MAIN_PATTERN
     if proc_running(MAIN_PATTERN):
         log("红绿灯程序已经在跑，不重复启动")
         return True
+    if not os.path.exists(MAIN_SCRIPT):
+        MAIN_SCRIPT, MAIN_PATTERN = pick_main_script()   # 程序可能是后传上来的
     if not os.path.exists(MAIN_SCRIPT):
         log("启动失败：找不到 {}".format(MAIN_SCRIPT))
         return False
@@ -321,7 +338,6 @@ def start_main(dry):
     log("启动失败：进程没起来，看 /tmp/mine.log")
     return False
 
-
 def monitor_main(dry):
     """切过去之后负责看门：崩了重起，最多 MAX_RESTART 次。"""
     restarts = 0
@@ -338,7 +354,6 @@ def monitor_main(dry):
             start_main(dry)
         time.sleep(RESTART_DELAY)
 
-
 # ---------------------------------------------------------------- 主流程
 
 def switch_to_main(dry):
@@ -346,7 +361,6 @@ def switch_to_main(dry):
     if not ok and not dry:
         log("旧程序没停干净，仍然尝试启动（大概率会因相机占用失败）")
     return start_main(dry)
-
 
 def run_real(args):
     """真机常驻：开串口、等 start 帧、切换。"""
@@ -356,6 +370,7 @@ def run_real(args):
     switched = False
 
     log("等待串口 {} ...".format(UART_DEV))
+    log("红绿灯程序：{}".format(MAIN_SCRIPT))
     setup_pinmux(UART_DEV)          # 先把 A19/A18 从 GPIO 切到 UART1，否则收不到任何字节
     fd = -1
     while fd < 0:
@@ -409,7 +424,6 @@ def run_real(args):
                         return
                     monitor_main(args.dry_run)
 
-
 def run_simulate():
     """离线自测：不碰硬件，喂几种帧看解析对不对。"""
     p = FrameParser()
@@ -434,7 +448,6 @@ def run_simulate():
     got = p.feed(make(0x21, [0x01])[3:])
     print("{:24s} 补全后半帧 -> {}".format("", got))
 
-
 def main():
     ap = argparse.ArgumentParser(description="等电控 start 帧，收到就启动红绿灯程序")
     ap.add_argument("--dry-run", action="store_true", help="只打印，不真的杀进程/起程序")
@@ -450,7 +463,6 @@ def main():
         run_real(args)
     except KeyboardInterrupt:
         log("收到 Ctrl-C，退出")
-
 
 if __name__ == "__main__":
     main()
