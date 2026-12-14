@@ -174,18 +174,28 @@ static uint8_t extract_frame(const char *buf, uint8_t n, uint8_t skip,
     return 1u;
 }
 
-static void parse_frame(const char *fr)
+/* 解析回复帧。两种格式都认：
+ *   #001P1500! / #001MOD1!   （带 3 位 ID）
+ *   #P1500!    / #MOD1!      （部分固件不带 ID，用发指令时的 ID 补上） */
+static void parse_frame(const char *fr, uint8_t fallback_id)
 {
-    if (fr[1] < '0' || fr[1] > '9' || fr[2] < '0' || fr[2] > '9'
-        || fr[3] < '0' || fr[3] > '9') {
-        return;
+    if (fr[0] != '#') return;
+
+    uint8_t id;
+    const char *b;
+
+    if (fr[1] >= '0' && fr[1] <= '9' && fr[2] >= '0' && fr[2] <= '9'
+        && fr[3] >= '0' && fr[3] <= '9') {
+        id = (uint8_t)((fr[1] - '0') * 100 + (fr[2] - '0') * 10 + (fr[3] - '0'));
+        b = fr + 4;
+    } else {
+        id = fallback_id;
+        b = fr + 1;
     }
-    uint8_t id = (uint8_t)((fr[1] - '0') * 100 + (fr[2] - '0') * 10 + (fr[3] - '0'));
     if (id < 1u || id > SERVO_ID_MAX) return;
 
     uint8_t k = (uint8_t)(id - 1u);
     uint8_t mask = (uint8_t)(1u << k);
-    const char *b = fr + 4;
 
     Servo_State.online_mask |= mask;
 
@@ -280,11 +290,22 @@ void Servo_Task(void)
 
         char fr[24];
         uint8_t skip = 0u;
+
         if (s_rx_len >= s_sent_len && memcmp(s_rx, s_sent, s_sent_len) == 0) {
             skip = s_sent_len;                          /* 丢掉回显 */
         }
         if (extract_frame(s_rx, s_rx_len, skip, fr, sizeof(fr))) {
-            parse_frame(fr);
+            /* 回复里可能不带 ID，用刚发出去那条指令的 ID 兜底 */
+            uint8_t asked = 0u;
+            if (s_sent_len >= 4u && s_sent[0] == '#' &&
+                s_sent[1] >= '0' && s_sent[1] <= '9' &&
+                s_sent[2] >= '0' && s_sent[2] <= '9' &&
+                s_sent[3] >= '0' && s_sent[3] <= '9') {
+                asked = (uint8_t)((s_sent[1] - '0') * 100 +
+                                  (s_sent[2] - '0') * 10 +
+                                  (s_sent[3] - '0'));
+            }
+            parse_frame(fr, asked);
         } else if (s_expect != 0u) {
             Servo_State.timeouts++;
             Servo_State.last_err = 1u;

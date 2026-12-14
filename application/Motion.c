@@ -168,9 +168,19 @@ void Motor_Init(void) {
     Imu_AccId_Val = (int)imu_id.acc_id;
     Imu_GyrId_Val = (int)imu_id.gyro_id;
 
+    /* 舵机上电自检要数秒才肯收指令，先等够再发（太早发会被丢弃） */
+    HAL_Delay(CFG_SERVO_BOOT_DELAY_MS);
+
     Servo_Init();
     (void)Servo_SetMode(CFG_SERVO_CTRL_ID, 1u);   /* 1 号舵机上电设成位置模式 */
     (void)Servo_SetMode(CFG_SERVO2_ID, 1u);       /* 2 号舵机上电设成位置模式 */
+
+    /* 上电复位角：模式命令会先执行（PMOD 后有 500ms 生效等待），
+     * 所以这里排队的角度指令一定在模式切换之后才发出去。 */
+    (void)Servo_SetAngle(CFG_SERVO_CTRL_ID, CFG_SERVO_BOOT_ANGLE, CFG_SERVO_MOVE_MS);
+    (void)Servo_SetAngle(CFG_SERVO2_ID, CFG_SERVO2_BOOT_ANGLE, CFG_SERVO2_MOVE_MS);
+    Servo_Cmd_Angle_Val  = CFG_SERVO_BOOT_ANGLE;
+    Servo2_Cmd_Angle_Val = CFG_SERVO2_BOOT_ANGLE;
 }
 
 void Motor_Running(void) {
