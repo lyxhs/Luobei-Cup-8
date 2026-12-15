@@ -208,6 +208,15 @@ uart = None
 try:
     import os as _os
     _os.system("stty -F %s 115200 raw -echo 2>/dev/null" % UART_DEV)
+    _UART_PINS = {
+        "/dev/ttyS0": ("A16", "UART0_TX", "A17", "UART0_RX"),
+        "/dev/ttyS1": ("A19", "UART1_TX", "A18", "UART1_RX"),
+    }.get(UART_DEV)
+    if _UART_PINS:
+        from maix import pinmap
+        pinmap.set_pin_function(_UART_PINS[0], _UART_PINS[1])
+        pinmap.set_pin_function(_UART_PINS[2], _UART_PINS[3])
+        print("引脚复用:", _UART_PINS[0], _UART_PINS[1], _UART_PINS[2], _UART_PINS[3], flush=True)
     from maix import uart
     uart = uart.UART(UART_DEV, UART_BAUD)
     print("串口已打开:", UART_DEV, flush=True)
