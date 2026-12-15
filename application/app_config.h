@@ -128,8 +128,8 @@
 /* ==================== 11. 遥控（LoRa，bsp_rc_link）==================== */
 #define CFG_RC_STICK_MAX         1000     /* 摇杆满杆的原始读数 */
 #define CFG_RC_VX_MAX            1.00f    /* 手动模式满杆前进/后退速度 m/s */
-#define CFG_RC_VY_MAX            0.00f    /* 手动模式满杆左右横移速度 m/s */
 #define CFG_RC_WZ_MAX            1.50f    /* 手动模式满杆自转角速度 rad/s */
+#define CFG_RC_TRANSLATE_MAX     0.80f    /* 平移模式的车体速度上限 m/s */
 /* 遥控失联后先停车多久再回 AUTO。设 0 = 立即回自动。
  * 200ms 的作用：刚上电/短暂丢帧时先别动，确认真的没有遥控再切自动。 */
 #define CFG_RC_LOST_STOP_MS      200
@@ -168,11 +168,12 @@
 /* ==================== 13. 舵机（bsp_servo）==================== */
 /* 右摇杆控制关节转动方向及速度，回中保持最近目标角。 */
 #define CFG_SERVO_STICK_RATE       60.0f  /* 满杆每秒目标角变化量 */
+#define CFG_SERVO_STICK_MOVE_MS    100u   /* 增量指令的舵机运动时间 */
 #define CFG_SERVO_CTRL_ID         1u      /* 摇杆控制的舵机 ID */
 #define CFG_SERVO_ANGLE_MIN       20.0f
 #define CFG_SERVO_ANGLE_MAX       150.0f
 #define CFG_SERVO_STICK_DEAD      60      /* 回中死区，|vy|小于此值保持上次角度不重复发 */
-#define CFG_SERVO_SEND_MS         120     /* 角度指令下发周期 ms，避免总线拥塞 */
+#define CFG_SERVO_SEND_MS          60     /* 摇杆增量更新周期，ms */
 #define CFG_SERVO_MOVE_MS         200     /* 舵机转到目标角度的用时 ms */
 
 /* 右摇杆上下(rc.arm)控 2 号舵机，按实车方向反转输入。 */
@@ -180,8 +181,13 @@
 #define CFG_SERVO2_ANGLE_MIN      30.0f
 #define CFG_SERVO2_ANGLE_MAX      150.0f
 #define CFG_SERVO2_STICK_DEAD     60      /* 回中死区，|arm|小于此值保持上次角度不重复发 */
-#define CFG_SERVO2_SEND_MS        120     /* 角度指令下发周期 ms，避免总线拥塞 */
+#define CFG_SERVO2_SEND_MS         60     /* 摇杆增量更新周期，ms */
 #define CFG_SERVO2_MOVE_MS        200     /* 舵机转到目标角度的用时 ms */
+#define CFG_SERVO2_LIFT_KEYS      0x60u   /* 左右摇杆按压 K1 + K2 */
+#define CFG_SERVO2_LIFT_SIGN      1       /* 抬臂方向，目标角增大为 +1，减小为 -1 */
+#define CFG_SERVO2_LIFT_DEG       50.0f
+#define CFG_SERVO2_LIFT_MS        500u
+#define CFG_SERVO2_LIFT_HOLD_MS   100u
 
 /* 上电复位角：确认位置模式后，固件会显式把 1/2 号舵机送到这两个角度
  * （0~270°，单位同 Servo_SetAngle）。默认的"回中"是 135°。

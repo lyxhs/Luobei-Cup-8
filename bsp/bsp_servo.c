@@ -303,7 +303,8 @@ void Servo_Task(void)
 
     if (s_state == SERVO_ST_RX) {
         rx_drain();
-        if ((int32_t)(now - s_deadline) < 0) return;
+        uint8_t expired = (int32_t)(now - s_deadline) >= 0;
+        if (!expired && (!s_expect || !s_rx_len || s_rx[s_rx_len - 1u] != '!')) return;
 
         char fr[24];
         uint8_t skip = 0u;
@@ -321,7 +322,11 @@ void Servo_Task(void)
                                   (s_sent[2] - '0') * 10 +
                                   (s_sent[3] - '0'));
             }
+            uint16_t frames_before = Servo_State.frames;
             parse_frame(fr, asked);
+            if (!expired && Servo_State.frames == frames_before) return;
+        } else if (!expired) {
+            return; /* 可能只有回显，继续等实际回复。 */
         } else if (s_expect != 0u) {
             Servo_State.timeouts++;
             Servo_State.last_err = 1u;

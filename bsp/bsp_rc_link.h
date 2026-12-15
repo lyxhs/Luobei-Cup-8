@@ -26,7 +26,10 @@ typedef struct {
     int16_t vy;        /* 摇杆左右 -1000~+1000，+ 左移 */
     int16_t w;         /* 摇杆转向 -1000~+1000，+ 左转 */
     int16_t arm;       /* 右摇杆上下 -1000~+1000，机械臂用（遥控端第 4 轴） */
+    uint8_t stick_fresh;
+    uint8_t arm_fresh;
     uint8_t keys;      /* 按键掩码 */
+    uint8_t keys_fresh;
     uint32_t key_frames;  /* 仅真实按键帧递增，区分松键和链路超时 */
 #ifdef SERVO34_CALIBRATION
     uint32_t gripper_key_frames; /* K3/K4 单键帧，含长按重发 */
