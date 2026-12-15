@@ -247,8 +247,25 @@ static TaskGrayState_t Gray_Map(int bsp_choice) {
 }
 
 static uint8_t Rc_EffectiveMode(RcLinkData_t rc) {
-    if (!rc.alive) return RC_MODE_STANDBY;
-    return rc.mode_seen ? rc.mode : RC_MODE_MANUAL;
+    static uint32_t s_lost_since = 0;
+
+    if (rc.alive != 0u) {
+        s_lost_since = 0;
+        return rc.mode_seen ? rc.mode : RC_MODE_MANUAL;
+    }
+
+    /* 失联：先 STANDBY 停 CFG_RC_LOST_STOP_MS，再回 AUTO。
+     * 这样不带遥控器也能自动循迹（原来失联会永久 STANDBY，车永远不动）。 */
+    if (s_lost_since == 0u) {
+        s_lost_since = HAL_GetTick();
+        if (s_lost_since == 0u) {
+            s_lost_since = 1u;       /* 0 被当成"还没记录" */
+        }
+    }
+    if ((HAL_GetTick() - s_lost_since) >= (uint32_t)CFG_RC_LOST_STOP_MS) {
+        return RC_MODE_AUTO;
+    }
+    return RC_MODE_STANDBY;
 }
 
 static void Servo_StepFromStick(uint8_t id, int stick, int dead, float min, float max,
@@ -468,12 +485,16 @@ static void Servo_UpdatePosition(const ServoJogConfig *cfg, ServoJogState *state
 
 static uint8_t Light_Gate(VisionState_t vis) {
     /* 规则：看到红灯就停；其他一切情况（绿/黄/灭/视觉掉线）都正常行驶。
-     * 原逻辑：黄灯和灭会保持上一次状态，而且要求 Task_GetLightArmed() 解锁；
-     * 现在只按"当前这一拍是不是红"决定，不再锁存、也不再等解锁。 */
+     * 但必须等 LightArmed（进圆/出圈后）才认红：
+     * 发车线附近有红色启动区/红色道具，相机很容易把它判成红灯，
+     * 不设这个门就会在起点一直停车、根本发不出去。 */
     if (CFG_VISION_LIGHT_ENABLE == 0) {
         return 0;
     }
     if (vis.alive == 0u) {          /* 视觉掉线：收不到红灯，按正常行驶 */
+        return 0;
+    }
+    if (Task_GetLightArmed() == 0u) {   /* 还没到红绿灯路段：不认红 */
         return 0;
     }
     return (vis.color == VISION_COLOR_RED) ? 1u : 0u;
@@ -492,7 +513,7 @@ void Tracking_Motion(void) {
     }
 
     Vision_Update();
-    Vision_Task();                    /* 周期向视觉发 start（AA 55 01 21 01 D7） */
+    Vision_Task();                    /* start 发送：CFG_VISION_START_ENABLE=0 时是空函数 */
     VisionState_t vis = Vision_Get();
     Vis_Color_Val = (int)vis.color;
     Vis_Digit_Val = (int)vis.digit;

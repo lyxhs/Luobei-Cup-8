@@ -104,7 +104,18 @@ fi
     -ex "printf \"%-24s %d\n\",   \"Route_Src_Val\",    Route_Src_Val" \
     -ex "printf \"%-24s %d\n\",   \"Route_Val\",        Route_Val" \
     -ex "printf \"%-24s %d\n\",   \"choose_way\",       choose_way" \
-    -ex "printf \"%-24s %d\n\",   \"Vis_Start_En_Val\", Vis_Start_En_Val" \
+    -ex "printf \"%-24s %d\n\",   \"Light_Hold_Val\",   Light_Hold_Val" \
+    -ex "printf \"%-24s %d\n\",   \"Rc_Mode_Val\",      Rc_Mode_Val" \
+    -ex "printf \"%-24s %d\n\",   \"Rc_Alive_Val\",     Rc_Alive_Val" \
+    -ex "printf \"%-24s %d\n\",   \"Task_State_Val\",   Task_State_Val" \
+    -ex "printf \"%-24s %d\n\",   \"Task_Phase_Val\",   Task_Phase_Val" \
+    -ex "printf \"%-24s %d\n\",   \"Gray_Choice_Val\",  Gray_Choice_Val" \
+    -ex "printf \"wheel_rpm:  \"" \
+    -ex "p wheel_rpm" \
+    -ex "printf \"Motor_Speed: \"" \
+    -ex "p Motor_Speed" \
+    -ex "printf \"Output:      \"" \
+    -ex "p Output" \
     -ex "printf \"%-24s %u\n\",   \"Vis_Raw_Count\",    Vis_Raw_Count" \
     -ex "printf \"最近 64 字节（旧 -> 新）:\n\"" \
     -ex "x/64xb Vis_Raw_Buf" \

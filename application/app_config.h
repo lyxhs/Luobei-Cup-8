@@ -130,6 +130,9 @@
 #define CFG_RC_VX_MAX            1.00f    /* 手动模式满杆前进/后退速度 m/s */
 #define CFG_RC_VY_MAX            0.00f    /* 手动模式满杆左右横移速度 m/s */
 #define CFG_RC_WZ_MAX            1.50f    /* 手动模式满杆自转角速度 rad/s */
+/* 遥控失联后先停车多久再回 AUTO。设 0 = 立即回自动。
+ * 200ms 的作用：刚上电/短暂丢帧时先别动，确认真的没有遥控再切自动。 */
+#define CFG_RC_LOST_STOP_MS      200
 
 /* ==================== 12.0 串口分工（视觉 / LoRa）==================== */
 /* 板上两组全双工串口（见硬件 pinmap）：
@@ -145,7 +148,10 @@
  *   板子发 start ： AA 55 01 21 01 D7
  *   视觉发灯色  ： CMD 0x22，00无 01红 02绿 03黄
  *   视觉发路线  ： CMD 0x23，01/02/03，未识别 00 */
-#define CFG_VISION_START_ENABLE     1     /* 1 = 持续向视觉发 start 帧；0 = 不发 */
+/* 视觉已能开机自启，不需要板子发 start 去拉程序，所以这里关闭。
+ * 板子不发 start，也就不会有 TX 回显到 RX，串口上只剩相机真正发来的帧。
+ * 以后如果改用 listen_start.py 那套"收到 start 才切程序"，再改回 1。 */
+#define CFG_VISION_START_ENABLE     0     /* 1 = 持续向视觉发 start 帧；0 = 不发 */
 #define CFG_VISION_START_PERIOD_MS  200   /* start 帧周期 ms（视觉回帧是 500ms 一帧） */
 /* 诊断：把最近 64 个收到的原始字节存进 Vis_Raw_Buf，供 ST-Link 读出来看线上到底是什么。
  * 几十 B/s 的数据量，开销可忽略；不需要时改 0。 */
@@ -223,7 +229,7 @@
 /* ==================== 14. 场地方位（红蓝方）==================== */
 /* 红方：建筑区在左、中轴线在右；蓝方完全镜像。比赛抽签后现场设定。
  * 只在遥控器待机（STANDBY）时长按 K8 切换，自动阶段中按键无效。 */
-#define CFG_TEAM_SIDE_DEFAULT     0     /* 上电默认：0 = 红方，1 = 蓝方（当前=蓝方） */
+#define CFG_TEAM_SIDE_DEFAULT     1     /* 上电默认：0 = 红方，1 = 蓝方（当前=蓝方） */
 #define CFG_SIDE_KEY              0x10    /* 遥控器 K8（PA6，bit4） */
 #define CFG_SIDE_HOLD_MS          1500    /* 按住多久算一次换边 */
 #define CFG_SIDE_STICK_TH         200     /* 摇杆回中判定阈值（满杆1000）；太小会被中位漂移挡住按键 */
