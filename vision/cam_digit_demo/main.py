@@ -257,7 +257,9 @@ while not app.need_exit():
     if uart is not None and (now - last_tx) >= SEND_INTERVAL_MS:
         last_tx = now
         try:
-            uart.write(build_frame(CMD_ROUTE, [code]))
+            frame = build_frame(CMD_ROUTE, [code])
+            uart.write(frame)
+            print("TX %s" % frame.hex().upper(), flush=True)
         except Exception as exc:
             print("串口写失败:", exc, flush=True)
 
