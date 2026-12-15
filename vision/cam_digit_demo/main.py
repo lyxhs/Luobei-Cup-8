@@ -35,7 +35,7 @@ TH_DOT_LOW = [[40, 100, -30, 50, 5, 127]]
 TH_RED = [[15, 100, 35, 127, 15, 127]]
 MIN_DOTS = 10
 MAX_DOTS = 120
-PAD = 1.30
+PAD = 1.45
 
 MIN_SIDE = 40               # 框太小直接跳过（太远了认不出来）
 
@@ -198,6 +198,20 @@ classifier = nn.Classifier(model=MODEL)
 print("模型:", MODEL, "类别:", classifier.labels, flush=True)
 
 cam = camera.Camera(CAM_W, CAM_H)
+
+# 手动曝光（可选）：EXPOSURE_US=600 GAIN=100 这样启动就锁死曝光，
+# 避免自动曝光在暗处把 LED 亮斑拖爆、点阵糊成一团。默认 0 = 自动。
+EXP_US = int(os.environ.get("EXPOSURE_US", "0"))
+GAIN = int(os.environ.get("GAIN", "0"))
+if EXP_US > 0:
+    try:
+        cam.exposure(EXP_US)
+        if GAIN > 0:
+            cam.gain(GAIN)
+        print("曝光锁定: %d us, 增益 %d" % (EXP_US, GAIN), flush=True)
+    except Exception as exc:
+        print("曝光设置失败:", exc, flush=True)
+
 disp = None
 try:
     disp = display.Display()
@@ -208,15 +222,6 @@ uart = None
 try:
     import os as _os
     _os.system("stty -F %s 115200 raw -echo 2>/dev/null" % UART_DEV)
-    _UART_PINS = {
-        "/dev/ttyS0": ("A16", "UART0_TX", "A17", "UART0_RX"),
-        "/dev/ttyS1": ("A19", "UART1_TX", "A18", "UART1_RX"),
-    }.get(UART_DEV)
-    if _UART_PINS:
-        from maix import pinmap
-        pinmap.set_pin_function(_UART_PINS[0], _UART_PINS[1])
-        pinmap.set_pin_function(_UART_PINS[2], _UART_PINS[3])
-        print("引脚复用:", _UART_PINS[0], _UART_PINS[1], _UART_PINS[2], _UART_PINS[3], flush=True)
     from maix import uart
     uart = uart.UART(UART_DEV, UART_BAUD)
     print("串口已打开:", UART_DEV, flush=True)
