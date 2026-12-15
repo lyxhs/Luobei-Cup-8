@@ -206,6 +206,8 @@ except Exception as exc:
 
 uart = None
 try:
+    import os as _os
+    _os.system("stty -F %s 115200 raw -echo 2>/dev/null" % UART_DEV)
     from maix import uart
     uart = uart.UART(UART_DEV, UART_BAUD)
     print("串口已打开:", UART_DEV, flush=True)
