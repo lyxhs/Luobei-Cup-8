@@ -48,6 +48,20 @@ static uint8_t  s_start_frame[6];          /* 发往视觉的 start 帧（CRC �
 static uint32_t s_start_cnt = 0;           /* 已发出 start 帧数 */
 static uint32_t s_start_next = 0;          /* 下一帧 start 的时刻（HAL_GetTick） */
 
+/* 运行时 start 发送开关：1 = 正常发，0 = 停发。
+ * 调试用：ST-Link/GDB 直接写这个变量就能停/恢复，不用重编译。
+ * 例：set var Vis_Start_En_Val = 0 */
+volatile uint8_t Vis_Start_En_Val = 1U;
+
+#if CFG_VISION_RAW_DEBUG
+/* 诊断：最近 64 个收到的原始字节，按时间顺序（旧的在前、新的在后）。
+ * 数据速率只有几十 B/s，逐字节左移一次的开销可以忽略。
+ * ST-Link 直接读 Vis_Raw_Buf / Vis_Raw_Count 就能看到线上到底是什么。 */
+#define VIS_RAW_N 64U
+volatile uint8_t  Vis_Raw_Buf[VIS_RAW_N];
+volatile uint32_t Vis_Raw_Count = 0;
+#endif
+
 /* CRC8 单字节推进（多项式 0x07） */
 static uint8_t Vision_Crc8Byte(uint8_t c, uint8_t b) {
   c ^= b;
@@ -113,6 +127,13 @@ void VisionUart_Init(void) {
   s_irq_cnt = 0;
   s_err_mask = 0;
 
+#if CFG_VISION_RAW_DEBUG
+  for (uint8_t i = 0U; i < VIS_RAW_N; i++) {
+    Vis_Raw_Buf[i] = 0U;
+  }
+  Vis_Raw_Count = 0;
+#endif
+
   /* start 帧：AA 55 01 21 01 D7。
    * CRC 用同一份 Vision_Crc8Byte 现算，避免手抄常量抄错（应为 0xD7）。 */
   s_start_frame[0] = 0xAAu;
@@ -150,6 +171,9 @@ static void Vision_WriteRaw(const uint8_t *buf, uint8_t n) {
 
 void Vision_Task(void) {
 #if (CFG_VISION_START_ENABLE != 0) && (CFG_VISION_START_PERIOD_MS > 0)
+  if (Vis_Start_En_Val == 0U) {
+    return;                 /* 运行时被关掉：停发 start，但接收/计数照常 */
+  }
   uint32_t now = HAL_GetTick();
 
   if ((int32_t)(now - s_start_next) >= 0) {
@@ -174,6 +198,17 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
     if (s_bytes < 0xFFFFFFFFu) {
       s_bytes++;          /* 只要进中断就计数，用于区分"没收到"和"收到但 CRC 错" */
     }
+
+#if CFG_VISION_RAW_DEBUG
+    /* 保留最近 64 字节（时间顺序） */
+    for (uint8_t i = 1U; i < VIS_RAW_N; i++) {
+      Vis_Raw_Buf[i - 1U] = Vis_Raw_Buf[i];
+    }
+    Vis_Raw_Buf[VIS_RAW_N - 1U] = b;
+    if (Vis_Raw_Count < 0xFFFFFFFFu) {
+      Vis_Raw_Count++;
+    }
+#endif
 
     switch (s_state) {
       case 0:                       /* 等帧头 1 */

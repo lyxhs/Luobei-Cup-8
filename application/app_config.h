@@ -150,6 +150,9 @@
  *   视觉发路线  ： CMD 0x23，01/02/03，未识别 00 */
 #define CFG_VISION_START_ENABLE     1     /* 1 = 持续向视觉发 start 帧；0 = 不发 */
 #define CFG_VISION_START_PERIOD_MS  200   /* start 帧周期 ms（视觉回帧是 500ms 一帧） */
+/* 诊断：把最近 64 个收到的原始字节存进 Vis_Raw_Buf，供 ST-Link 读出来看线上到底是什么。
+ * 几十 B/s 的数据量，开销可忽略；不需要时改 0。 */
+#define CFG_VISION_RAW_DEBUG        1
 /* 1 = 用号码牌数字自动选路（等不到就按 CFG_ROUTE_DEFAULT 走），0 = 只用默认路线 */
 #define CFG_VISION_ROUTE_ENABLE   1
 #define CFG_VISION_DIGIT_STABLE_MS 200    /* 数字保持不变多久才认 */
