@@ -15,7 +15,7 @@ import serial6
 import signlock
 from maix import camera, image, nn
 
-MODEL = os.environ.get("MODEL", "/root/models/333104/model_333104.mud")
+MODEL = os.environ.get("MODEL", "/root/models/335236/model_335236.mud")
 TH = {
     "RED":    [[15, 100, 35, 127, 15, 127]],
     "YELLOW": [[45, 100, -30, 35, 40, 127]],
@@ -61,9 +61,30 @@ LIGHT_FRAME = serial6.LIGHT_FRAME
 ROUTE_FRAME = serial6.ROUTE_FRAME
 build_frame = serial6.build_frame
 LIGHT_MIN_AREA = 800
+def _uart_raw(fd, dev):
+    """串口默认是终端模式：ECHO 会把电控发来的字节原样弹回去，必须设成 raw + 无回显。"""
+    try:
+        import termios
+        a = termios.tcgetattr(fd)
+        a[0] &= ~(termios.IGNBRK | termios.BRKINT | termios.PARMRK | termios.ISTRIP
+                  | termios.INLCR | termios.IGNCR | termios.ICRNL | termios.IXON | termios.IXOFF)
+        a[1] &= ~termios.OPOST
+        a[2] &= ~(termios.CSIZE | termios.PARENB | termios.CSTOPB)
+        a[2] |= termios.CS8 | termios.CREAD | termios.CLOCAL
+        a[3] &= ~(termios.ECHO | termios.ECHONL | termios.ICANON | termios.ISIG | termios.IEXTEN)
+        termios.tcsetattr(fd, termios.TCSANOW, a)
+        print("serial raw ok:", dev, flush=True)
+    except Exception as exc:
+        print("serial raw failed:", exc, flush=True)
+    try:
+        os.system("stty -F %s 115200 raw -echo 2>/dev/null" % dev)
+    except Exception:
+        pass
+
 uart_fd = -1
 try:
     uart_fd = os.open(SERIAL_DEV, os.O_RDWR | os.O_NONBLOCK)
+    _uart_raw(uart_fd, SERIAL_DEV)
     print("serial open ok:", SERIAL_DEV, flush=True)
 except Exception as exc:
     print("serial open failed:", SERIAL_DEV, exc, flush=True)

@@ -55,6 +55,19 @@ add_definitions(-DDEBUG -DUSE_HAL_DRIVER -DSTM32F103xE)
 
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "Core/*.*" "Drivers/*.*" "bsp/*.c" "bsp/*.h" "application/*.c" "application/*.h" "components/*.c" "components/*.h")
 
+option(SERVO34_CALIBRATION "Build the standalone joint and gripper calibration firmware" OFF)
+option(SERVO3_CALIBRATION "Build the standalone servo 3 position calibration firmware" OFF)
+if(SERVO34_CALIBRATION OR SERVO3_CALIBRATION)
+    set(PROJECT_NAME servo34-calibration)
+    if(SERVO3_CALIBRATION)
+        set(PROJECT_NAME servo3-calibration)
+        add_compile_definitions(SERVO3_CALIBRATION)
+    endif()
+    list(REMOVE_ITEM SOURCES "${CMAKE_SOURCE_DIR}/application/Motion.c")
+    list(APPEND SOURCES "${CMAKE_SOURCE_DIR}/tools/servo34_calibration.c")
+    add_compile_definitions(SERVO34_CALIBRATION)
+endif()
+
 set(LINKER_SCRIPT ${CMAKE_SOURCE_DIR}/STM32F103RCTX_FLASH.ld)
 
 add_link_options(-Wl,-gc-sections,--print-memory-usage,-Map=${PROJECT_BINARY_DIR}/${PROJECT_NAME}.map)

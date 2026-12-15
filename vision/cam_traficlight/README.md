@@ -48,7 +48,7 @@ python3 main.py
 | 设备 | `/dev/ttyS1`（`ttyS0` 被 MaixVision / comm 协议占用，**别用**） |
 | 波特率 | 115200，8N1 |
 | 帧格式 | `AA 55 LEN CMD DATA CRC8`（LEN 为数据字节数，灯色/心跳固定 6 字节） |
-| 命令字 | `CMD = 0x21` 心跳、`CMD = 0x22` 灯色、`CMD = 0x23` 路线，各带 1 字节数据 |
+| 命令字 | `CMD = 0x24` 心跳、`CMD = 0x21` 电控 start、`CMD = 0x22` 灯色、`CMD = 0x23` 路线，各带 1 字节数据 |
 | 校验 | CRC8：多项式 `0x07`、初值 `0x00`，覆盖 `LEN + CMD + DATA` |
 | 频率 | 2 Hz（`SEND_INTERVAL_MS = 500`）；**没灯也照发 `00`，不能停发** |
 
@@ -65,17 +65,16 @@ python3 main.py
 
 丢目标后先保持 300 ms 再报 `0x00`，避免单帧漏检让颜色在「红 / 灭」之间乱跳。
 
-### 心跳（`CMD = 0x21`）
+### 心跳（`CMD = 0x24`）
 
-`AA 55 01 21 <序号> <CRC>`，**5 Hz**（`HEARTBEAT_MS = 200`），序号 0~255 循环（seq=0 为 `AA 55 01 21 00 D0`）。
+`AA 55 01 24 <序号> <CRC>`，**5 Hz**（`HEARTBEAT_MS = 200`），序号 0~255 循环（seq=0 为 `AA 55 01 24 00 91`）。
+
+> `0x21` 是电控发给视觉的 start（`AA 55 01 21 01 D7`）。心跳以前用 `0x21`，首帧序号 01 时与 start 帧完全相同，现在改用 `0x24`。
 
 它要回答的问题跟灯色无关：「视觉程序还在跑吗」。所以它是**无条件的**——
 镜头前没灯、判色被关掉、甚至某一帧 YOLO 跑慢了，心跳都照发。
-电控侧收到任何合法帧都会刷新 `Vision_GetFrameTick()`，`Vision_Get().alive`
-以 `CFG_VISION_ALIVE_MS`（1500 ms）为窗口；5 Hz 心跳给了 7.5 倍余量，
-比只靠 2 Hz 灯色帧稳得多。
 
-心跳不动颜色、不动路线，固件里只更新序号和帧计数。
+心跳不动颜色、不动路线。当前固件只在 `Vision_Dispatch()` 里解析 `0x22` 灯色和 `0x23` 路线，`0x24` 心跳会被忽略（`Vision_GetHeartbeat()` 仅声明未实现）；`Vision_Get().alive` 靠 `Vision_GetFrameCount()`（`0x22/0x23` 帧）判断，窗口 `CFG_VISION_ALIVE_MS = 1500 ms`。
 
 **注意：颜色是按名字查表映射的，不能拿 YOLO 的 `class_id` 直接发。**
 本模型类别顺序是 `green=0 / red=1 / yellow=2`，而协议是 `红=1 / 黄=2 / 绿=3`，

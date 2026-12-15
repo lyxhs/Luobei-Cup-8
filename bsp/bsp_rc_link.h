@@ -27,6 +27,13 @@ typedef struct {
     int16_t w;         /* 摇杆转向 -1000~+1000，+ 左转 */
     int16_t arm;       /* 右摇杆上下 -1000~+1000，机械臂用（遥控端第 4 轴） */
     uint8_t keys;      /* 按键掩码 */
+    uint32_t key_frames;  /* 仅真实按键帧递增，区分松键和链路超时 */
+#ifdef SERVO34_CALIBRATION
+    uint32_t gripper_key_frames; /* K3/K4 单键帧，含长按重发 */
+#ifdef SERVO3_CALIBRATION
+    uint32_t arm_key_frames;     /* K5/K6 单键帧，含长按重发 */
+#endif
+#endif
     uint8_t mode;      /* RC_MODE_x */
     uint8_t mode_seen; /* 1 = 遥控端发过模式帧（没发过时 mode 值不可信） */
     uint8_t alive;     /* 1 = 300ms 内收到过有效帧 */

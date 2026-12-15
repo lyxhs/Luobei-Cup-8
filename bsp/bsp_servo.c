@@ -37,6 +37,14 @@ static uint8_t  s_is_pmod;
 static uint32_t s_deadline;
 static uint32_t s_hold_until;
 
+typedef struct {
+    int sent_dir;
+    uint8_t settling;
+    uint32_t mode_sent_ms;
+    uint32_t spin_sent_ms;
+} KeySpinState;
+static KeySpinState s_spin[SERVO_ID_MAX];
+
 static char    s_sent[20];          /* 上一条发出的指令，用来丢回显 */
 static uint8_t s_sent_len;
 static char    s_rx[40];
@@ -207,12 +215,14 @@ static void parse_frame(const char *fr, uint8_t fallback_id)
         Servo_State.mode[k] = (uint8_t)(b[3] - '0');
         Servo_State.mode_valid |= mask;
     } else if (b[0] == 'P') {
+        if (strlen(b) != 6u || b[5] != '!') return;
         uint16_t v = 0;
         const char *s = b + 1;
         while (*s >= '0' && *s <= '9') {
             v = (uint16_t)(v * 10u + (uint16_t)(*s - '0'));
             s++;
         }
+        if (*s != '!' || v < 500u || v > 2500u) return;
         Servo_State.pos[k] = v;
         Servo_State.pos_valid |= mask;
     } else if (b[0] == 'T') {
@@ -263,7 +273,10 @@ static int send_now(const ServoJob_t *j)
 
     rx_flush();
     line_tx();
+    /* 单线发送期间关接收，避免自身回显占住 DR，使紧随其后的模式回复溢出。 */
+    if (j->expect) CLEAR_BIT(huart2.Instance->CR1, USART_CR1_RE);
     HAL_StatusTypeDef st = HAL_UART_Transmit(&huart2, (uint8_t *)j->cmd, n, 20u);
+    if (j->expect) SET_BIT(huart2.Instance->CR1, USART_CR1_RE);
     line_idle();
 
     if (st != HAL_OK) {
@@ -458,7 +471,9 @@ int Servo_ReadPos(uint8_t id)
     if (id < 1u || id > SERVO_ID_MAX) return -1;
     char cmd[12];
     build_read(cmd, id, "RAD");
-    return enqueue(cmd, 1u, 0u);
+    int result = enqueue(cmd, 1u, 0u);
+    if (result == 0) Servo_State.pos_valid &= (uint8_t)~(1u << (id - 1u));
+    return result;
 }
 
 int Servo_ReadMode(uint8_t id)
@@ -479,9 +494,14 @@ static int run_boot_job(void)
     return Servo_State.last_err;
 }
 
-uint8_t Servo_TryBootAngle(uint8_t id, float deg, uint16_t time_ms)
+uint8_t Servo_IsIdle(void)
 {
-    if (id < 1u || id > SERVO_ID_MAX || s_qn != 0u || s_state != SERVO_ST_IDLE) {
+    return s_qn == 0u && s_state == SERVO_ST_IDLE;
+}
+
+uint8_t Servo_ReadBootMode(uint8_t id)
+{
+    if (id < 1u || id > SERVO_ID_MAX || !Servo_IsIdle()) {
         return 0u;
     }
     uint8_t mask = (uint8_t)(1u << (id - 1u));
@@ -489,11 +509,64 @@ uint8_t Servo_TryBootAngle(uint8_t id, float deg, uint16_t time_ms)
     if (Servo_ReadMode(id) != 0 || run_boot_job() != 0 ||
         (Servo_State.mode_valid & mask) == 0u) return 0u;
 
-    uint8_t mode = Servo_State.mode[id - 1u];
+    return Servo_State.mode[id - 1u];
+}
+
+uint8_t Servo_TryBootAngle(uint8_t id, float deg, uint16_t time_ms)
+{
+    uint8_t mode = Servo_ReadBootMode(id);
     if (mode != 1u) return mode;
     /* 已读回模式 1，ensure_mode 会直接放行，避免重复 PMOD 触发回中。 */
     if (Servo_SetAngle(id, deg, time_ms) != 0 || run_boot_job() != 0) return 0u;
     return mode;
+}
+
+uint16_t Servo_ReadPositionSync(uint8_t id)
+{
+    if (!Servo_IsIdle() || Servo_ReadPos(id) != 0 || run_boot_job() != 0) return 0u;
+    return (Servo_State.pos_valid & (1u << (id - 1u))) ? Servo_State.pos[id - 1u] : 0u;
+}
+
+/* 长按只保留最新意图，避免松键后执行队列中残留的旋转命令。
+ * 模式切换的等待只作用于该 ID，期间其他舵机仍能收停转指令。 */
+int Servo_UpdateKeySpin(uint8_t id, int dir, uint16_t speed, uint32_t resend_ms)
+{
+    if (id < 1u || id > SERVO_ID_MAX) return 0;
+    uint8_t index = id - 1u;
+    KeySpinState *spin = &s_spin[index];
+    if (s_state != SERVO_ST_IDLE) return spin->sent_dir;
+
+    ServoJob_t job = {0};
+    if (speed == 0u) dir = 0;
+    if (spin->sent_dir != 0 && dir != spin->sent_dir) {
+        build_move(job.cmd, id, 1500u, 0u);
+        if (send_now(&job) == 0) spin->sent_dir = 0;
+        return spin->sent_dir;
+    }
+    if (dir == 0) return 0;
+    uint32_t now = HAL_GetTick();
+    if (spin->settling && now - spin->mode_sent_ms < SERVO_MODE_SETTLE_MS) return 0;
+    spin->settling = 0u;
+    uint8_t mode = dir > 0 ? 5u : 6u;
+    uint8_t mask = (uint8_t)(1u << index);
+    if (!(Servo_State.mode_valid & mask) || Servo_State.mode[index] != mode) {
+        build_mode(job.cmd, id, mode);
+        if (send_now(&job) == 0) {
+            spin->settling = 1u;
+            spin->mode_sent_ms = HAL_GetTick();
+            Servo_State.mode[index] = mode;
+            Servo_State.mode_valid |= mask;
+        }
+        return 0;
+    }
+    if (spin->sent_dir != 0 && now - spin->spin_sent_ms < resend_ms) return spin->sent_dir;
+    if (speed > 500u) speed = 500u;
+    build_move(job.cmd, id, (uint16_t)(1500u + speed), SERVO_SPIN_T);
+    if (send_now(&job) == 0) {
+        spin->sent_dir = dir;
+        spin->spin_sent_ms = HAL_GetTick();
+    }
+    return spin->sent_dir;
 }
 
 int Servo_ReadStatus(uint8_t id)
@@ -516,6 +589,7 @@ int Servo_Raw(const char *cmd)
 void Servo_Init(void)
 {
     memset(&Servo_State, 0, sizeof(Servo_State));
+    memset(s_spin, 0, sizeof(s_spin));
     s_qh = 0u;
     s_qt = 0u;
     s_qn = 0u;
