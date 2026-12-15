@@ -51,9 +51,16 @@ void Servo_Init(void);
 
 /* 启动时独占总线。仅模式 1 下发送复位角，返回模式，0 表示通信失败。 */
 uint8_t Servo_TryBootAngle(uint8_t id, float deg, uint16_t time_ms);
+uint8_t Servo_ReadBootMode(uint8_t id);
+/* 总线空闲时同步读取一次位置，0 表示没有有效回复。 */
+uint16_t Servo_ReadPositionSync(uint8_t id);
+
+/* 每拍传入当前按键方向。返回最近成功发送的方向，0 表示尚未启动或已发停转。 */
+int Servo_UpdateKeySpin(uint8_t id, int dir, uint16_t speed, uint32_t resend_ms);
 
 /* 主循环每拍调用，发队列指令、收回复，不阻塞 */
 void Servo_Task(void);
+uint8_t Servo_IsIdle(void);
 
 /* 取状态快照 */
 ServoState_t Servo_Get(void);

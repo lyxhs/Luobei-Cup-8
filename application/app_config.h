@@ -130,9 +130,6 @@
 #define CFG_RC_VX_MAX            1.00f    /* 手动模式满杆前进/后退速度 m/s */
 #define CFG_RC_VY_MAX            0.00f    /* 手动模式满杆左右横移速度 m/s */
 #define CFG_RC_WZ_MAX            1.50f    /* 手动模式满杆自转角速度 rad/s */
-#define CFG_RC_TAKEOVER_TH       80       /* 摇杆推过这个幅度就切成手动模式 */
-#define CFG_RC_TAKEBACK_MS       10000     /* 摇杆回中保持这么久自动交回循迹 */
-#define CFG_RC_LOST_STOP_MS       200      /* 失联后停车多久转回自动循迹（0 = 立即回自动） */
 
 /* ==================== 12.0 串口分工（视觉 / LoRa）==================== */
 /* 板上两组全双工串口（见硬件 pinmap）：
@@ -160,18 +157,19 @@
 #define CFG_VISION_DEBUG_VX       0.12f   /* 台架绿灯前进速度 m/s */
 
 /* ==================== 13. 舵机（bsp_servo）==================== */
-/* 右摇杆左右(rc.vy)控 1 号舵机：位置跟随，摇杆推哪舵机去哪，回中保持不动 */
+/* 右摇杆控制关节转动方向及速度，回中保持最近目标角。 */
+#define CFG_SERVO_STICK_RATE       60.0f  /* 满杆每秒目标角变化量 */
 #define CFG_SERVO_CTRL_ID         1u      /* 摇杆控制的舵机 ID */
-#define CFG_SERVO_ANGLE_MIN       30.0f   /* vy=-1000（右推）对应角度 */
-#define CFG_SERVO_ANGLE_MAX       150.0f  /* vy=+1000（左推）对应角度 */
+#define CFG_SERVO_ANGLE_MIN       20.0f
+#define CFG_SERVO_ANGLE_MAX       150.0f
 #define CFG_SERVO_STICK_DEAD      60      /* 回中死区，|vy|小于此值保持上次角度不重复发 */
 #define CFG_SERVO_SEND_MS         120     /* 角度指令下发周期 ms，避免总线拥塞 */
 #define CFG_SERVO_MOVE_MS         200     /* 舵机转到目标角度的用时 ms */
 
-/* 右摇杆上下(rc.arm)控 2 号舵机：位置跟随，回中保持不动 */
+/* 右摇杆上下(rc.arm)控 2 号舵机，按实车方向反转输入。 */
 #define CFG_SERVO2_ID             2u      /* 2 号舵机 ID */
-#define CFG_SERVO2_ANGLE_MIN      30.0f   /* arm=-1000 对应角度 */
-#define CFG_SERVO2_ANGLE_MAX      150.0f  /* arm=+1000 对应角度 */
+#define CFG_SERVO2_ANGLE_MIN      30.0f
+#define CFG_SERVO2_ANGLE_MAX      150.0f
 #define CFG_SERVO2_STICK_DEAD     60      /* 回中死区，|arm|小于此值保持上次角度不重复发 */
 #define CFG_SERVO2_SEND_MS        120     /* 角度指令下发周期 ms，避免总线拥塞 */
 #define CFG_SERVO2_MOVE_MS        200     /* 舵机转到目标角度的用时 ms */
@@ -191,25 +189,25 @@
 #define CFG_SERVO_BOOT_TIMEOUT_MS 3000u
 /* 3 号舵机：长按 K6 顺时针 / 长按 K5 逆时针连续转，松手停。
  * K5/K6 与 KEY_PROBE 的 ID003/004 点动互斥，探针启用时会屏蔽这两个键。 */
-#define CFG_SERVO3_KEY_SPIN       1      /* 1 = 启用长按旋转；改 ID 验证时可改 0 释放 K5/K6 */
+#define CFG_SERVO3_KEY_POSITION   1      /* K5/K6 控制小臂位置 */
 #define CFG_SERVO3_ID             3u     /* 3 号舵机 ID */
 #define CFG_SERVO3_KEY_CW         0x08u  /* K6（SW6，bit3）：长按顺时针 */
 #define CFG_SERVO3_KEY_CCW        0x04u  /* K5（SW5，bit2）：长按逆时针 */
-#define CFG_SERVO3_SPIN_SPEED     180u   /* 转速：驱动发 P=1500+speed=1680，交接包实测起步值 */
-#define CFG_SERVO3_SPIN_RESEND_MS 1000   /* 按住时刷新周期 ms，定圈模式需定期刷新等效连续转 */
+#define CFG_SERVO3_STEP_P         119    /* 每步约 16° 舵机指令角 */
+#define CFG_SERVO3_MOVE_MS        180u
 
-/* 4 号舵机：长按 K3 顺时针 / 长按 K4 逆时针连续转，松手停。
+/* 4 号舵机：K3 张开 / K4 收紧，随新按键帧按位置步进。
  * 与 3 号的 K5/K6 合起来占满 K3~K6，KEY_PROBE 已无可用键，故默认关闭。 */
-#define CFG_SERVO4_KEY_SPIN       1      /* 1 = 启用长按旋转；改 ID 验证时可改 0 释放 K3/K4 */
+#define CFG_SERVO4_KEY_POSITION   1      /* K3/K4 控制夹爪位置 */
 #define CFG_SERVO4_ID             4u     /* 4 号舵机 ID */
 #define CFG_SERVO4_KEY_CW         0x01u  /* K3（SW3，bit0）：长按顺时针 */
 #define CFG_SERVO4_KEY_CCW        0x02u  /* K4（SW4，bit1）：长按逆时针 */
-#define CFG_SERVO4_SPIN_SPEED     180u   /* 转速：驱动发 P=1500+speed=1680 */
-#define CFG_SERVO4_SPIN_RESEND_MS 1000   /* 按住时刷新周期 ms，定圈模式需定期刷新等效连续转 */
+#define CFG_SERVO4_STEP_P          178   /* 每步约 24° 舵机指令角 */
+#define CFG_SERVO4_MOVE_MS        180u
 
 /* 改 ID 验证：按对应键，对应 ID 的舵机点动一次（90°↔150° 来回切）。
  * 当前 K3~K6 被 3/4 号舵机长按旋转占满，此探针默认关闭。
- * 要改 ID 逐个核对时：把 CFG_SERVO3_KEY_SPIN、CFG_SERVO4_KEY_SPIN 都改 0，此项改 1。 */
+ * 要改 ID 逐个核对时：把 CFG_SERVO3_KEY_POSITION、CFG_SERVO4_KEY_POSITION 都改 0，此项改 1。 */
 #define CFG_SERVO_KEY_PROBE       0
 #define CFG_SERVO_KEY_ID1         0x01u   /* K3（SW3，bit0）→ ID 001 */
 #define CFG_SERVO_KEY_ID2         0x02u   /* K4（SW4，bit1）→ ID 002 */

@@ -76,15 +76,20 @@ volatile int Rc_W_Val = 0;
 volatile int Rc_Arm_Val = 0;               /* 右摇杆上下原始 -1000~1000（遥控端第 4 轴） */
 
 /* 舵机观测口 */
-volatile float Servo_Cmd_Angle_Val  = 135.0f;  /* 1 号：右摇杆左右换算出的目标角度 */
+volatile float Servo_Cmd_Angle_Val  = -1.0f;   /* 1 号：-1 表示尚未发送复位指令 */
 volatile int   Servo_Cmd_En_Val     = 0;       /* 1 = 遥控在线且底座已就绪 */
+volatile int   Servo2_Cmd_En_Val    = 0;       /* 1 = 遥控在线且大臂已就绪 */
 volatile int   Servo1_Boot_Mode_Val = 0;       /* 0 未读到，1 位置模式，其他模式禁止底座动作 */
 volatile int   Servo2_Boot_Mode_Val = 0;       /* 同上，控制大臂 */
 volatile uint32_t Servo1_Boot_Ms_Val = 0;     /* 从舵机初始化到复位指令发完，0 表示未成功发送 */
 volatile uint32_t Servo2_Boot_Ms_Val = 0;
-volatile float Servo2_Cmd_Angle_Val = 90.0f;   /* 2 号：右摇杆上下换算出的目标角度 */
+volatile float Servo2_Cmd_Angle_Val = -1.0f;   /* 2 号：-1 表示尚未发送复位指令 */
 volatile int   Servo3_Spin_Dir_Val  = 0;        /* 3 号：0=停，1=顺时针(K6)，-1=逆时针(K5) */
 volatile int   Servo4_Spin_Dir_Val  = 0;        /* 4 号：0=停，1=顺时针(K3)，-1=逆时针(K4) */
+volatile int Servo3_Boot_Mode_Val = 0;  /* 启动查询结果，0 表示未收到有效模式 */
+volatile int Servo4_Boot_Mode_Val = 0;
+volatile int Servo3_Sent_Dir_Val = 0;   /* 最近成功发出的方向，不代表实际转动 */
+volatile int Servo4_Sent_Dir_Val = 0;
 
 /* BMI088 观测口 */
 volatile float Imu_Gz_Val = 0.0f;          /* Z 轴角速度 度/秒（已减零偏） */
@@ -135,8 +140,29 @@ void Motor_Get_Speed(int id) {
     Motor_Speed[id] = BSP_Motor_GetSpeedRpm(id);
 }
 
+static uint32_t servo_boot_start;
+
+static void Servo1_TryHome(void) {
+    Servo1_Boot_Mode_Val = Servo_TryBootAngle(CFG_SERVO_CTRL_ID,
+                                              CFG_SERVO_BOOT_ANGLE, CFG_SERVO_MOVE_MS);
+    if (Servo1_Boot_Mode_Val == 1) {
+        Servo_Cmd_Angle_Val = CFG_SERVO_BOOT_ANGLE;
+        Servo1_Boot_Ms_Val = HAL_GetTick() - servo_boot_start;
+    }
+}
+
+static void Servo2_TryHome(void) {
+    Servo2_Boot_Mode_Val = Servo_TryBootAngle(CFG_SERVO2_ID,
+                                              CFG_SERVO2_BOOT_ANGLE, CFG_SERVO2_MOVE_MS);
+    if (Servo2_Boot_Mode_Val == 1) {
+        Servo2_Cmd_Angle_Val = CFG_SERVO2_BOOT_ANGLE;
+        Servo2_Boot_Ms_Val = HAL_GetTick() - servo_boot_start;
+    }
+}
+
 static void Servo_Boot(void) {
     uint32_t start = HAL_GetTick();
+    servo_boot_start = start;
     Servo_Init();
     Servo1_Boot_Mode_Val = Servo2_Boot_Mode_Val = 0;
     Servo1_Boot_Ms_Val = Servo2_Boot_Ms_Val = 0;
@@ -151,23 +177,19 @@ static void Servo_Boot(void) {
         next_poll = elapsed + CFG_SERVO_BOOT_POLL_MS;
 
         if (Servo1_Boot_Mode_Val == 0) {
-            Servo1_Boot_Mode_Val = Servo_TryBootAngle(CFG_SERVO_CTRL_ID,
-                                                      CFG_SERVO_BOOT_ANGLE, CFG_SERVO_MOVE_MS);
-            if (Servo1_Boot_Mode_Val == 1) {
-                Servo_Cmd_Angle_Val = CFG_SERVO_BOOT_ANGLE;
-                Servo1_Boot_Ms_Val = HAL_GetTick() - start;
-            }
+            Servo1_TryHome();
         }
         if (Servo2_Boot_Mode_Val == 0 && HAL_GetTick() - start < CFG_SERVO_BOOT_TIMEOUT_MS) {
-            Servo2_Boot_Mode_Val = Servo_TryBootAngle(CFG_SERVO2_ID,
-                                                      CFG_SERVO2_BOOT_ANGLE, CFG_SERVO2_MOVE_MS);
-            if (Servo2_Boot_Mode_Val == 1) {
-                Servo2_Cmd_Angle_Val = CFG_SERVO2_BOOT_ANGLE;
-                Servo2_Boot_Ms_Val = HAL_GetTick() - start;
-            }
+            Servo2_TryHome();
         }
         if (Servo1_Boot_Mode_Val != 0 && Servo2_Boot_Mode_Val != 0) break;
     }
+    /* 只查模式，不给小臂和夹爪下发启动动作。 */
+    Servo3_Boot_Mode_Val = Servo_ReadBootMode(CFG_SERVO3_ID);
+    Servo4_Boot_Mode_Val = Servo_ReadBootMode(CFG_SERVO4_ID);
+    /* 有的舵机在 3 秒自检窗口末尾才开始应答。 */
+    if (Servo1_Boot_Mode_Val == 0) Servo1_TryHome();
+    if (Servo2_Boot_Mode_Val == 0) Servo2_TryHome();
 }
 
 void Motor_Init(void) {
@@ -225,50 +247,27 @@ static TaskGrayState_t Gray_Map(int bsp_choice) {
 }
 
 static uint8_t Rc_EffectiveMode(RcLinkData_t rc) {
-    static uint8_t s_effective = RC_MODE_AUTO;
-    static uint8_t s_stick_manual = 0;
-    static uint32_t s_center_since = 0;
-    static uint32_t s_lost_since = 0;
+    if (!rc.alive) return RC_MODE_STANDBY;
+    return rc.mode_seen ? rc.mode : RC_MODE_MANUAL;
+}
 
-    if (rc.alive != 0u) {
-        s_lost_since = 0;
-        if (rc.mode_seen != 0u) {
-            s_effective = rc.mode;                 /* 收到模式帧就以帧为准 */
-        } else {
-            int32_t stick2 = (int32_t)rc.vx * rc.vx
-                           + (int32_t)rc.vy * rc.vy
-                           + (int32_t)rc.w  * rc.w;
-            int32_t th2 = (int32_t)CFG_RC_TAKEOVER_TH * CFG_RC_TAKEOVER_TH;
-            if (stick2 > th2) {
-                s_stick_manual = 1;
-                s_center_since = 0;
-            } else if (s_stick_manual != 0u) {
-                if (s_center_since == 0u) {
-                    s_center_since = HAL_GetTick();
-                }
-                if ((HAL_GetTick() - s_center_since) >= CFG_RC_TAKEBACK_MS) {
-                    s_stick_manual = 0;
-                    s_center_since = 0;
-                }
-            }
-            s_effective = s_stick_manual ? RC_MODE_MANUAL : RC_MODE_AUTO;
-        }
-        return s_effective;
+static void Servo_StepFromStick(uint8_t id, int stick, int dead, float min, float max,
+                               uint16_t send_ms, uint16_t move_ms, uint32_t *next_send,
+                               volatile float *target) {
+    uint32_t now = HAL_GetTick();
+    if ((int32_t)(now - *next_send) < 0 || !Servo_IsIdle()) return;
+    int travel = stick > 0 ? stick : -stick;
+    if (travel <= dead) return;
+    if (travel > CFG_RC_STICK_MAX) travel = CFG_RC_STICK_MAX;
+    float fraction = (float)(travel - dead) / (CFG_RC_STICK_MAX - dead);
+    float delta = CFG_SERVO_STICK_RATE * (float)send_ms * 0.001f * fraction;
+    float angle = *target + (stick > 0 ? delta : -delta);
+    if (angle < min) angle = min;
+    if (angle > max) angle = max;
+    if (angle != *target && Servo_SetAngle(id, angle, move_ms) == 0) {
+        *next_send = now + send_ms;
+        *target = angle;
     }
-
-    /* 失联：先停车，宽限期过后回自动循迹 */
-    if (s_lost_since == 0u) {
-        s_lost_since = HAL_GetTick();
-        if (s_lost_since == 0u) {
-            s_lost_since = 1u;
-        }
-    }
-    if ((HAL_GetTick() - s_lost_since) >= CFG_RC_LOST_STOP_MS) {
-        s_effective = RC_MODE_AUTO;
-    } else {
-        s_effective = RC_MODE_STANDBY;
-    }
-    return s_effective;
 }
 
 /* 待机时长按 K8 切换红/蓝方。
@@ -338,11 +337,11 @@ static void Servo_Key_Probe(RcLinkData_t rc) {
     uint8_t pressed = (uint8_t)(rc.keys & (uint8_t)(~s_prev));
     s_prev = rc.keys;
     if (rc.alive == 0u || pressed == 0u) return;
-#if CFG_SERVO3_KEY_SPIN
+#if CFG_SERVO3_KEY_POSITION
     /* K5/K6 归 3 号舵机长按旋转，探针不响应这两个键 */
     pressed &= (uint8_t)~(uint8_t)(CFG_SERVO3_KEY_CW | CFG_SERVO3_KEY_CCW);
 #endif
-#if CFG_SERVO4_KEY_SPIN
+#if CFG_SERVO4_KEY_POSITION
     /* K3/K4 归 4 号舵机长按旋转，探针不响应这两个键 */
     pressed &= (uint8_t)~(uint8_t)(CFG_SERVO4_KEY_CW | CFG_SERVO4_KEY_CCW);
 #endif
@@ -358,69 +357,114 @@ static void Servo_Key_Probe(RcLinkData_t rc) {
 #endif
 }
 
-/* 3 号舵机长按旋转：按住周期刷新转速指令，松手立即停。 */
-static void Servo3_Key_Spin(RcLinkData_t rc) {
-#if CFG_SERVO3_KEY_SPIN
-    static uint32_t s_next = 0u;
-    static int      s_last_dir = 0;
-    int dir = 0;
-    if (rc.alive != 0u) {
-        if ((rc.keys & (uint8_t)CFG_SERVO3_KEY_CW) != 0u) {
-            dir = 1;
-        } else if ((rc.keys & (uint8_t)CFG_SERVO3_KEY_CCW) != 0u) {
-            dir = -1;
-        }
-    }
-    Servo3_Spin_Dir_Val = dir;
-    if (dir != s_last_dir) {
-        s_last_dir = dir;
-        s_next = 0u;                         /* 方向变化立刻下发 */
-        if (dir == 0) {
-            (void)Servo_Stop(CFG_SERVO3_ID);
-            return;
-        }
-    }
-    if (dir == 0) return;
-    uint32_t now = HAL_GetTick();
-    if ((int32_t)(now - s_next) < 0) return;
-    s_next = now + CFG_SERVO3_SPIN_RESEND_MS;
-    (void)Servo_SetSpin(CFG_SERVO3_ID, dir, CFG_SERVO3_SPIN_SPEED);
-#else
-    (void)rc;
-#endif
+static int Servo_KeyDirection(uint8_t keys, uint8_t cw, uint8_t ccw) {
+    uint8_t pressed = keys & (cw | ccw);
+    if (pressed == cw) return 1;
+    if (pressed == ccw) return -1;
+    return 0;   /* 松开或同时按下两个方向 */
 }
 
-/* 4 号舵机长按旋转：按住周期刷新转速指令，松手立即停。 */
-static void Servo4_Key_Spin(RcLinkData_t rc) {
-#if CFG_SERVO4_KEY_SPIN
-    static uint32_t s_next = 0u;
-    static int      s_last_dir = 0;
-    int dir = 0;
-    if (rc.alive != 0u) {
-        if ((rc.keys & (uint8_t)CFG_SERVO4_KEY_CW) != 0u) {
-            dir = 1;
-        } else if ((rc.keys & (uint8_t)CFG_SERVO4_KEY_CCW) != 0u) {
-            dir = -1;
-        }
-    }
-    Servo4_Spin_Dir_Val = dir;
-    if (dir != s_last_dir) {
-        s_last_dir = dir;
-        s_next = 0u;                         /* 方向变化立刻下发 */
-        if (dir == 0) {
-            (void)Servo_Stop(CFG_SERVO4_ID);
-            return;
-        }
-    }
-    if (dir == 0) return;
-    uint32_t now = HAL_GetTick();
-    if ((int32_t)(now - s_next) < 0) return;
-    s_next = now + CFG_SERVO4_SPIN_RESEND_MS;
-    (void)Servo_SetSpin(CFG_SERVO4_ID, dir, CFG_SERVO4_SPIN_SPEED);
-#else
-    (void)rc;
+#if CFG_SERVO3_KEY_POSITION || CFG_SERVO4_KEY_POSITION
+typedef struct {
+    uint8_t id, increase, decrease, repeat;
+    uint16_t step, move_ms;
+    volatile int *direction, *sent_dir, *boot_mode, *pos, *target, *result;
+} ServoJogConfig;
+
+typedef struct {
+    uint32_t last_key_frame, last_move;
+    uint8_t last_keys, armed, pending;
+} ServoJogState;
+
+#if CFG_SERVO3_KEY_POSITION
+volatile int Servo3_Pos_Val, Servo3_Target_P, Servo3_Jog_Result;
+static ServoJogState s_servo3_jog;
+static const ServoJogConfig s_servo3_cfg = {
+    CFG_SERVO3_ID, CFG_SERVO3_KEY_CW, CFG_SERVO3_KEY_CCW, 0,
+    CFG_SERVO3_STEP_P, CFG_SERVO3_MOVE_MS,
+    &Servo3_Spin_Dir_Val, &Servo3_Sent_Dir_Val, &Servo3_Boot_Mode_Val,
+    &Servo3_Pos_Val, &Servo3_Target_P, &Servo3_Jog_Result
+};
 #endif
+#if CFG_SERVO4_KEY_POSITION
+volatile int Servo4_Pos_Val, Servo4_Target_P, Servo4_Jog_Result;
+static ServoJogState s_servo4_jog;
+static const ServoJogConfig s_servo4_cfg = {
+    CFG_SERVO4_ID, CFG_SERVO4_KEY_CW, CFG_SERVO4_KEY_CCW, 1,
+    CFG_SERVO4_STEP_P, CFG_SERVO4_MOVE_MS,
+    &Servo4_Spin_Dir_Val, &Servo4_Sent_Dir_Val, &Servo4_Boot_Mode_Val,
+    &Servo4_Pos_Val, &Servo4_Target_P, &Servo4_Jog_Result
+};
+#endif
+
+static void Servo_UpdatePosition(const ServoJogConfig *cfg, ServoJogState *state,
+                                 RcLinkData_t rc, uint8_t mode) {
+    uint8_t new_keys = rc.key_frames != state->last_key_frame;
+    state->last_key_frame = rc.key_frames;
+    uint8_t keys = rc.keys & (cfg->increase | cfg->decrease);
+    *cfg->direction = Servo_KeyDirection(keys, cfg->increase, cfg->decrease);
+
+    if (!rc.alive || mode != RC_MODE_MANUAL || (!keys && !new_keys && state->last_keys)) {
+        state->armed = 0;
+        state->pending = 0;
+        *cfg->sent_dir = 0;
+        return;
+    }
+    if (new_keys) {
+        uint8_t previous_keys = state->last_keys;
+        state->last_keys = keys;
+        if (!keys) state->armed = 1;
+        else if (!*cfg->direction) state->armed = 0;
+        if (!keys || !state->armed) state->pending = 0;
+        else if (keys != previous_keys) state->pending = 1;
+    }
+    if (!keys && HAL_GetTick() - state->last_move >= cfg->move_ms + 50u) {
+        *cfg->sent_dir = 0;
+    }
+    /* 按住时用尚未过期的键值继续步进，无需等待下一帧按键重发。 */
+    int dir = *cfg->direction;
+    if (!state->armed || !dir || (!cfg->repeat && !state->pending) || !Servo_IsIdle() ||
+        (*cfg->sent_dir != 0 && HAL_GetTick() - state->last_move < cfg->move_ms + 50u)) return;
+
+    state->pending = 0;
+    if (*cfg->boot_mode == 0) *cfg->boot_mode = Servo_ReadBootMode(cfg->id);
+    if (*cfg->boot_mode != 1) {
+        *cfg->result = -1;
+        state->armed = 0;
+        return;
+    }
+    int pos = Servo_ReadPositionSync(cfg->id);
+    *cfg->pos = pos;
+    if (!pos || (dir == *cfg->sent_dir && *cfg->target &&
+                 (pos < *cfg->target - 15 || pos > *cfg->target + 15))) {
+        *cfg->result = -2;
+        state->armed = 0;
+        *cfg->sent_dir = 0;
+        return;
+    }
+    int target = pos + dir * cfg->step;
+    if (target < 500) target = 500;
+    if (target > 2500) target = 2500;
+    if (target == pos) {
+        *cfg->result = -3;
+        state->armed = 0;
+        return;
+    }
+    /* 回读期间可能刚好松键、断链或切换模式。 */
+    BSP_Rc_Task();
+    RcLinkData_t latest = BSP_Rc_Get();
+    if (Rc_EffectiveMode(latest) != RC_MODE_MANUAL ||
+        Servo_KeyDirection(latest.keys, cfg->increase, cfg->decrease) != dir) return;
+    if (Servo_SetPos(cfg->id, (uint16_t)target, cfg->move_ms) != 0) {
+        *cfg->result = -4;
+        return;
+    }
+    *cfg->target = target;
+    *cfg->sent_dir = dir;
+    state->last_move = HAL_GetTick();
+    *cfg->result = 1;
 }
+#endif
 
 static uint8_t Light_Gate(VisionState_t vis) {
     /* 规则：看到红灯就停；其他一切情况（绿/黄/灭/视觉掉线）都正常行驶。
@@ -474,10 +518,9 @@ void Tracking_Motion(void) {
     Gray_Weight_Val = BSP_Gray_Weight(Task_GetWeightMode());
     Gray_Turn_Count_Val = BSP_Gray_TurnCountGet();
     BSP_Rc_Task();
-    Servo_Task();                     /* 舵机指令队列 */
     RcLinkData_t rc = BSP_Rc_Get();
+    Servo_Task();
     Rc_Alive_Val = (int)rc.alive;
-    Rc_Mode_Val = (int)rc.mode;
     Rc_Frames_Val = rc.frames;
     Rc_CrcErr_Val = rc.crc_err;
     Rc_Keys_Val = (int)rc.keys;
@@ -489,43 +532,54 @@ void Tracking_Motion(void) {
 #if CFG_VISION_DEBUG
     rc_mode = RC_MODE_STANDBY;        /* 台架模式：不看遥控，只跟红绿灯 */
 #endif
+    Rc_Mode_Val = (int)rc_mode;
     Side_Key_Update(rc, rc_mode);
-    static uint8_t s_prev_rc_mode = RC_MODE_AUTO;
+    static uint8_t s_prev_rc_mode = RC_MODE_STANDBY;
     static uint32_t s_route_t0 = 0;
 
-    /* 右摇杆左右控 1 号舵机：与运动模式无关，遥控在线即生效；死区内保持位置。 */
-    Servo_Cmd_En_Val = (rc.alive != 0u && Servo1_Boot_Mode_Val == 1);
-    if (Servo_Cmd_En_Val &&
-        (rc.vy > CFG_SERVO_STICK_DEAD || rc.vy < -CFG_SERVO_STICK_DEAD)) {
-        float f = (float)rc.vy / (float)CFG_RC_STICK_MAX;
-        Servo_Cmd_Angle_Val = CFG_SERVO_ANGLE_MIN +
-                              (f + 1.0f) * 0.5f * (CFG_SERVO_ANGLE_MAX - CFG_SERVO_ANGLE_MIN);
+    /* 启动未收到回复时，手动模式下每次推杆只尝试一次复位。
+     * 等摇杆回中后才跟随角度，避免复位命令被同一拍的目标覆盖。 */
+    static uint8_t wait_for_center = 0u;
+    int base_stick = rc.vy > CFG_SERVO_STICK_DEAD || rc.vy < -CFG_SERVO_STICK_DEAD;
+    if (rc.alive && !base_stick) wait_for_center = 0u;
+    if (Servo1_Boot_Mode_Val == 0 && rc.alive && rc_mode == RC_MODE_MANUAL &&
+        base_stick && !wait_for_center && !Servo3_Sent_Dir_Val && !Servo4_Sent_Dir_Val &&
+        !Servo3_Spin_Dir_Val && !Servo4_Spin_Dir_Val && Servo_IsIdle()) {
+        wait_for_center = 1u;
+        Servo1_TryHome();
+    }
+    Servo_Cmd_En_Val = rc.alive && Servo1_Boot_Mode_Val == 1 && !wait_for_center;
+    if (Servo_Cmd_En_Val && base_stick) {
         static uint32_t s_servo_send_next = 0u;
-        uint32_t now = HAL_GetTick();
-        if ((int32_t)(now - s_servo_send_next) >= 0) {
-            s_servo_send_next = now + CFG_SERVO_SEND_MS;
-            (void)Servo_SetAngle(CFG_SERVO_CTRL_ID,
-                                 Servo_Cmd_Angle_Val, CFG_SERVO_MOVE_MS);
-        }
+        Servo_StepFromStick(CFG_SERVO_CTRL_ID, rc.vy, CFG_SERVO_STICK_DEAD,
+                            CFG_SERVO_ANGLE_MIN, CFG_SERVO_ANGLE_MAX, CFG_SERVO_SEND_MS,
+                            CFG_SERVO_MOVE_MS, &s_servo_send_next, &Servo_Cmd_Angle_Val);
     }
 
-    /* 右摇杆上下控 2 号舵机，启动时已确认位置模式才允许发送角度。 */
-    if (rc.alive != 0u && Servo2_Boot_Mode_Val == 1 &&
-        (rc.arm > CFG_SERVO2_STICK_DEAD || rc.arm < -CFG_SERVO2_STICK_DEAD)) {
-        float f = (float)rc.arm / (float)CFG_RC_STICK_MAX;
-        Servo2_Cmd_Angle_Val = CFG_SERVO2_ANGLE_MIN +
-                               (f + 1.0f) * 0.5f * (CFG_SERVO2_ANGLE_MAX - CFG_SERVO2_ANGLE_MIN);
+    /* 大臂启动无回复时也支持单轴恢复，成功后需先回中。 */
+    static uint8_t arm_wait_for_center = 0u;
+    int arm_stick = rc.arm > CFG_SERVO2_STICK_DEAD || rc.arm < -CFG_SERVO2_STICK_DEAD;
+    if (rc.alive && !arm_stick) arm_wait_for_center = 0u;
+    if (Servo2_Boot_Mode_Val == 0 && rc.alive && rc_mode == RC_MODE_MANUAL &&
+        arm_stick && !arm_wait_for_center && !base_stick &&
+        !Servo3_Sent_Dir_Val && !Servo4_Sent_Dir_Val && !Servo3_Spin_Dir_Val && Servo_IsIdle()) {
+        arm_wait_for_center = 1u;
+        Servo2_TryHome();
+    }
+    Servo2_Cmd_En_Val = rc.alive && Servo2_Boot_Mode_Val == 1 && !arm_wait_for_center;
+    if (Servo2_Cmd_En_Val && arm_stick) {
         static uint32_t s_servo2_send_next = 0u;
-        uint32_t now = HAL_GetTick();
-        if ((int32_t)(now - s_servo2_send_next) >= 0) {
-            s_servo2_send_next = now + CFG_SERVO2_SEND_MS;
-            (void)Servo_SetAngle(CFG_SERVO2_ID,
-                                 Servo2_Cmd_Angle_Val, CFG_SERVO2_MOVE_MS);
-        }
+        Servo_StepFromStick(CFG_SERVO2_ID, -(int)rc.arm, CFG_SERVO2_STICK_DEAD,
+                            CFG_SERVO2_ANGLE_MIN, CFG_SERVO2_ANGLE_MAX, CFG_SERVO2_SEND_MS,
+                            CFG_SERVO2_MOVE_MS, &s_servo2_send_next, &Servo2_Cmd_Angle_Val);
     }
     Servo_Key_Probe(rc);
-    Servo3_Key_Spin(rc);
-    Servo4_Key_Spin(rc);
+#if CFG_SERVO3_KEY_POSITION
+    Servo_UpdatePosition(&s_servo3_cfg, &s_servo3_jog, rc, rc_mode);
+#endif
+#if CFG_SERVO4_KEY_POSITION
+    Servo_UpdatePosition(&s_servo4_cfg, &s_servo4_jog, rc, rc_mode);
+#endif
 
     BodyVel_t target = { 0.0f, 0.0f, 0.0f };
     uint8_t light_hold = 0;

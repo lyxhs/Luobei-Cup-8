@@ -34,6 +34,8 @@ extern UART_HandleTypeDef RC_HANDLE;
 #define RC_CMD_HEARTBEAT   0x10u
 
 #define RC_LOST_MS         300u    /* 超过该时间无有效帧 = 失联 */
+#define RC_KEY_TIMEOUT_MS  1300u   /* 遥控器每 1000ms 重发键值，摇杆帧不能续期 */
+static uint32_t s_last_key_ms;
 
 static RcLinkData_t s_rc;
 static uint8_t s_buf[RC_FRAME_MAX_DATA + 5u];  /* H0 H1 LEN CMD DATA CRC8 */
@@ -75,6 +77,20 @@ static void on_frame(void) {
     case RC_CMD_KEY:
         if (len >= 1) {
             s_rc.keys = d[0];
+            s_rc.key_frames++;
+#ifdef SERVO34_CALIBRATION
+            uint8_t grip = d[0] & (CFG_SERVO4_KEY_CW | CFG_SERVO4_KEY_CCW);
+            if (grip == CFG_SERVO4_KEY_CW || grip == CFG_SERVO4_KEY_CCW) {
+                s_rc.gripper_key_frames++;
+            }
+#ifdef SERVO3_CALIBRATION
+            uint8_t arm = d[0] & (CFG_SERVO3_KEY_CW | CFG_SERVO3_KEY_CCW);
+            if (arm == CFG_SERVO3_KEY_CW || arm == CFG_SERVO3_KEY_CCW) {
+                s_rc.arm_key_frames++;
+            }
+#endif
+#endif
+            s_last_key_ms = HAL_GetTick();
         }
         break;
     case RC_CMD_MODE:
@@ -133,7 +149,8 @@ void BSP_Rc_Init(void) {
     s_rc.w = 0;
     s_rc.arm = 0;
     s_rc.keys = 0;
-    s_rc.mode = RC_MODE_AUTO;
+    s_rc.key_frames = 0;
+    s_rc.mode = RC_MODE_MANUAL;
     s_rc.mode_seen = 0;
     s_rc.alive = 0;
     s_rc.frames = 0;
@@ -161,10 +178,18 @@ void BSP_Rc_IrqHandler(void) {
 }
 
 void BSP_Rc_Task(void) {
-    /* 失联检测：超时置 alive=0，执行层据此强制停车 */
-    if (s_rc.alive != 0u && (HAL_GetTick() - s_last_frame_ms) > RC_LOST_MS) {
+    /* 与串口中断互斥，避免清掉刚收到的按键。 */
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    uint32_t now = HAL_GetTick();
+    if (now - s_last_frame_ms > RC_LOST_MS) {
         s_rc.alive = 0;
+        s_rc.mode_seen = 0;
     }
+    if (!s_rc.alive || now - s_last_key_ms > RC_KEY_TIMEOUT_MS) {
+        s_rc.keys = 0u;
+    }
+    __set_PRIMASK(primask);
 }
 
 RcLinkData_t BSP_Rc_Get(void) {
