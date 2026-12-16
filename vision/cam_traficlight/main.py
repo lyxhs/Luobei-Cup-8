@@ -3,11 +3,26 @@
 # 灯色 00 灭 / 01 红 / 02 绿 / 03 黄，500ms 发一帧，没目标也要照发 00。
 # 检测框另外用 comm 协议投给 MaixVision，方便在电脑上看效果。
 
-from maix import camera, display, image, nn, app, comm
+from maix import camera, display, image, nn, app, comm, _maix
 
 import struct
 import os
+import signal
+import sys
 import time as pytime
+
+# SIGTERM 也按 MaixPy 自带的方式安全退出：
+# MaixPy 默认接管 SIGINT/SIGILL/SIGABRT，不接管 SIGTERM。
+# MaixCAM 必须在这里调用 do_exit_function() 释放多媒体资源，
+# 否则可能卡在 vpss_stop_grp（D 状态）。
+def _on_sigterm(signum, frame):
+    print("收到 SIGTERM，准备退出", flush=True)
+    app.set_exit_flag(True)
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    _maix.util.do_exit_function()
+    sys.exit(0)
+
+signal.signal(signal.SIGTERM, _on_sigterm)
 
 # 模型优先用脚本同目录那份，整个文件夹拷到哪都能跑，没有才退回设备目录
 _HERE = os.path.dirname(os.path.abspath(__file__))

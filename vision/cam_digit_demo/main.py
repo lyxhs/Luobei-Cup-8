@@ -6,10 +6,11 @@
 # 串口：跟电控对齐的 6 字节帧，AA 55 01 23 <digit> <CRC8>
 #       数字 01/02/03，没认出来发 00；500ms 一帧
 
-from maix import camera, display, image, nn, app
+from maix import camera, display, image, nn, app, _maix
 import os
 import math
 import signal
+import sys
 import time as pytime
 
 # MaixPy 默认只接管 SIGINT/SIGILL/SIGABRT，SIGTERM 走的是系统默认动作：
@@ -19,6 +20,12 @@ import time as pytime
 def _on_sigterm(signum, frame):
     print("收到 SIGTERM，准备退出", flush=True)
     app.set_exit_flag(True)
+    # 与 MaixPy 自带的 SIGINT 处理一致：MaixCAM 必须调用
+    # _maix.util.do_exit_function() 释放多媒体资源，否则可能在
+    # vpss_stop_grp 里卡成 D 状态，下一次启动报 No buffer space / SIGSEGV。
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    _maix.util.do_exit_function()
+    sys.exit(0)
 
 signal.signal(signal.SIGTERM, _on_sigterm)
 
