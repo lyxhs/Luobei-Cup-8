@@ -33,7 +33,8 @@ main.py 是红绿灯程序本身，它得先被启动，里面的代码才会执
 用法
 ----
     python3 listen_start.py              # 常驻（开机由 init 脚本拉起）
-    python3 listen_start.py --dry-run    # 只打印收到的帧，不切换程序
+    python3 listen_start.py --watch-log  # 监视数字牌日志，看到发送 01/02/03 后延迟切换
+    python3 listen_start.py --dry-run    # 只打印，不切换程序
     python3 listen_start.py --once       # 切过去后就退出，不负责重启
     python3 listen_start.py --simulate   # 不碰硬件，喂几帧验证解析逻辑
 
@@ -44,6 +45,8 @@ main.py 是红绿灯程序本身，它得先被启动，里面的代码才会执
     DIGIT_PATTERN  号码牌程序的进程特征，默认 web_test.py
     MAIN_SCRIPT    红绿灯程序路径，不填则自动查找
     MAIN_PATTERN   红绿灯程序的进程特征，不填则用文件名
+    DIGIT_LOG      数字 demo 日志，默认 /tmp/demo.log（--watch-log 用）
+    SWITCH_DELAY_S 看到数字发送后等多久再切，默认 30 秒
 """
 
 import argparse
@@ -98,6 +101,9 @@ CAMERA_RELEASE_MS = 1200  # 杀掉旧程序后，等它把相机和 VI 缓冲释
 MAX_RESTART = 5           # main.py 崩了最多重起几次
 RESTART_DELAY = 2.0       # 每次重起的间隔
 
+DIGIT_LOG = os.environ.get("DIGIT_LOG", "/tmp/demo.log")
+SWITCH_DELAY_S = float(os.environ.get("SWITCH_DELAY_S", "30"))  # 看到数字发送后等多久再切
+
 # ---------------------------------------------------------------- 工具
 
 def now_str():
@@ -135,6 +141,71 @@ def crc8(body):
         for _ in range(8):
             crc = ((crc << 1) ^ 0x07) & 0xFF if (crc & 0x80) else (crc << 1) & 0xFF
     return crc
+
+def parse_route_tx(line):
+    """解析数字 demo 日志里的 TX 行，是 01/02/03 路线帧就返回数字，否则 None。"""
+    if isinstance(line, bytes):
+        line = line.decode("utf-8", "ignore")
+    line = line.strip()
+    if not line.startswith("TX "):
+        return None
+    try:
+        raw = bytes.fromhex(line[3:].strip())
+    except ValueError:
+        return None
+    if len(raw) != 6 or raw[:4] != b"\xAA\x55\x01\x23":
+        return None
+    if crc8(raw[2:5]) != raw[5]:
+        return None
+    if raw[4] in (1, 2, 3):
+        return raw[4]
+    return None
+
+def watch_digit_log():
+    """盯 /tmp/demo.log，数字 demo 把 1/2/3 发出去就返回那个数字。
+
+    日志会被 startdemo.sh 用 > 重定向重写，所以这里同时看 inode 和文件大小：
+    inode 换了（重建）或文件变短了（截断）都从头开始读。
+    启动时已存在的旧内容跳过，避免把上一次运行的数字当成新事件。
+    """
+    existed = os.path.exists(DIGIT_LOG)
+    offset = None
+    ino = None
+    buf = b""
+    while True:
+        try:
+            st = os.stat(DIGIT_LOG)
+        except OSError:
+            time.sleep(0.2)
+            continue
+        if offset is None:
+            offset = st.st_size if existed else 0
+            ino = st.st_ino
+            log("监视 {}（从 {} 字节开始）".format(DIGIT_LOG, offset))
+        if st.st_ino != ino:
+            ino = st.st_ino
+            offset = 0
+            buf = b""
+        if st.st_size < offset:
+            offset = 0
+            buf = b""
+        if st.st_size > offset:
+            try:
+                with open(DIGIT_LOG, "rb") as f:
+                    f.seek(offset)
+                    chunk = f.read()
+            except OSError:
+                time.sleep(0.2)
+                continue
+            offset += len(chunk)
+            buf += chunk
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                code = parse_route_tx(line)
+                if code is not None:
+                    log("数字 demo 已发送数字 {}".format(code))
+                    return code
+        time.sleep(0.2)
 
 def proc_cmdline(pid):
     """读 /proc/<pid>/cmdline 拿到完整命令行（比 ps 可靠，ps 会截断）。"""
@@ -313,6 +384,25 @@ def stop_digit(dry):
     log("警告：号码牌程序 10 秒还没退出，继续尝试启动红绿灯")
     return False
 
+def stop_digit_watchdogs(dry):
+    """停掉数字 demo 的看门狗/启动脚本，免得切换后又把 demo 拉起来。"""
+    for pattern in ("watchdemo.sh", "startdemo.sh"):
+        pids = find_pids(pattern)
+        if not pids:
+            continue
+        log("停止 {}（pid {}）".format(pattern, pids))
+        if dry:
+            continue
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except Exception as exc:
+                log("停 {} 失败：{}".format(pid, exc))
+    for _ in range(50):
+        if not (proc_running("watchdemo.sh") or proc_running("startdemo.sh")):
+            break
+        time.sleep(0.1)
+
 def start_main(dry):
     """后台起红绿灯程序，日志追加到 /tmp/mine.log。"""
     global MAIN_SCRIPT, MAIN_PATTERN
@@ -361,6 +451,22 @@ def switch_to_main(dry):
     if not ok and not dry:
         log("旧程序没停干净，仍然尝试启动（大概率会因相机占用失败）")
     return start_main(dry)
+
+def run_watch_log(args):
+    """看数字 demo 的日志：它把 01/02/03 发出去后，等 SWITCH_DELAY_S 秒再切红绿灯。"""
+    log("监视数字牌发送日志：{}".format(DIGIT_LOG))
+    log("红绿灯程序：{}".format(MAIN_SCRIPT))
+    log("切换延迟：{} 秒".format(SWITCH_DELAY_S))
+    code = watch_digit_log()
+    log("看到数字 {}，{} 秒后切换".format(code, SWITCH_DELAY_S))
+    if SWITCH_DELAY_S > 0:
+        time.sleep(SWITCH_DELAY_S)
+    stop_digit_watchdogs(args.dry_run)
+    switch_to_main(args.dry_run)
+    if args.once:
+        log("--once：切换完成，退出")
+        return
+    monitor_main(args.dry_run)
 
 def run_real(args):
     """真机常驻：开串口、等 start 帧、切换。"""
@@ -450,6 +556,8 @@ def run_simulate():
 
 def main():
     ap = argparse.ArgumentParser(description="等电控 start 帧，收到就启动红绿灯程序")
+    ap.add_argument("--watch-log", action="store_true",
+                    help="监视数字 demo 日志，看到发送 01/02/03 后延迟切换")
     ap.add_argument("--dry-run", action="store_true", help="只打印，不真的杀进程/起程序")
     ap.add_argument("--once", action="store_true", help="切换完成后退出，不做看门")
     ap.add_argument("--simulate", action="store_true", help="离线自测帧解析，不碰硬件")
@@ -460,7 +568,10 @@ def main():
         return
 
     try:
-        run_real(args)
+        if args.watch_log:
+            run_watch_log(args)
+        else:
+            run_real(args)
     except KeyboardInterrupt:
         log("收到 Ctrl-C，退出")
 

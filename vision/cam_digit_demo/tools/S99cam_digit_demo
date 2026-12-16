@@ -5,7 +5,7 @@
 case "$1" in
 start)
   ln -sf /dev/ttyS0 /dev/ttys0
-  sleep 30
+  sleep 8
   sh /root/startdemo.sh >> /tmp/startdemo.log 2>&1
   ;;
 esac
