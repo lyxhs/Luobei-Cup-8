@@ -97,8 +97,9 @@
  * 但第 2→3 次（进圈结束→出圈起点）不限制。 */
 #define CFG_CIRCLE_TAN_MIN_GAP_MS 500
 /* 出圈后多久内禁止通用直角判据。CIRCLE_DONE 同拍阶段就切到 FINISH，
- * 出口的切线/拐角图案会被立刻当成 90° 转掉；封锁 80ms 让车先走过去。 */
-#define CFG_CIRCLE_EXIT_GUARD_MS  80
+ * 出口的切线/拐角图案会被立刻当成 90° 转掉；封锁 1s 让车先离开出圈切线。
+ * 1s @0.17m/s ≈ 17cm，注意别把出圈后真正常里的直角弯也一起挡掉。 */
+#define CFG_CIRCLE_EXIT_GUARD_MS  1000
 #define CFG_CIRCLE_MIN_LOOP_MS    800    /* 出口两次"分开"之间至少隔多久 ms */
 #define CFG_CIRCLE_MAX_LOOP_MS    16000  /* 一直没出圈时的兜底，避免卡在绕圈 */
 /* 第1次"分开"后多久没等到第2次，判假分开并恢复。
@@ -128,8 +129,11 @@
 /* ==================== 11. 遥控（LoRa，bsp_rc_link）==================== */
 #define CFG_RC_STICK_MAX         1000     /* 摇杆满杆的原始读数 */
 #define CFG_RC_VX_MAX            1.00f    /* 手动模式满杆前进/后退速度 m/s */
-#define CFG_RC_VY_MAX            0.00f    /* 手动模式满杆左右横移速度 m/s */
 #define CFG_RC_WZ_MAX            1.50f    /* 手动模式满杆自转角速度 rad/s */
+#define CFG_RC_TRANSLATE_MAX     0.80f    /* 平移模式的车体速度上限 m/s */
+/* 遥控失联后先停车多久再回 AUTO。设 0 = 立即回自动。
+ * 200ms 的作用：刚上电/短暂丢帧时先别动，确认真的没有遥控再切自动。 */
+#define CFG_RC_LOST_STOP_MS      200
 
 /* ==================== 12.0 串口分工（视觉 / LoRa）==================== */
 /* 板上两组全双工串口（见硬件 pinmap）：
@@ -145,8 +149,14 @@
  *   板子发 start ： AA 55 01 21 01 D7
  *   视觉发灯色  ： CMD 0x22，00无 01红 02绿 03黄
  *   视觉发路线  ： CMD 0x23，01/02/03，未识别 00 */
-#define CFG_VISION_START_ENABLE     1     /* 1 = 持续向视觉发 start 帧；0 = 不发 */
+/* 视觉已能开机自启，不需要板子发 start 去拉程序，所以这里关闭。
+ * 板子不发 start，也就不会有 TX 回显到 RX，串口上只剩相机真正发来的帧。
+ * 以后如果改用 listen_start.py 那套"收到 start 才切程序"，再改回 1。 */
+#define CFG_VISION_START_ENABLE     0     /* 1 = 持续向视觉发 start 帧；0 = 不发 */
 #define CFG_VISION_START_PERIOD_MS  200   /* start 帧周期 ms（视觉回帧是 500ms 一帧） */
+/* 诊断：把最近 64 个收到的原始字节存进 Vis_Raw_Buf，供 ST-Link 读出来看线上到底是什么。
+ * 几十 B/s 的数据量，开销可忽略；不需要时改 0。 */
+#define CFG_VISION_RAW_DEBUG        1
 /* 1 = 用号码牌数字自动选路（等不到就按 CFG_ROUTE_DEFAULT 走），0 = 只用默认路线 */
 #define CFG_VISION_ROUTE_ENABLE   1
 #define CFG_VISION_DIGIT_STABLE_MS 200    /* 数字保持不变多久才认 */
@@ -159,11 +169,12 @@
 /* ==================== 13. 舵机（bsp_servo）==================== */
 /* 右摇杆控制关节转动方向及速度，回中保持最近目标角。 */
 #define CFG_SERVO_STICK_RATE       60.0f  /* 满杆每秒目标角变化量 */
+#define CFG_SERVO_STICK_MOVE_MS    100u   /* 增量指令的舵机运动时间 */
 #define CFG_SERVO_CTRL_ID         1u      /* 摇杆控制的舵机 ID */
 #define CFG_SERVO_ANGLE_MIN       20.0f
 #define CFG_SERVO_ANGLE_MAX       150.0f
 #define CFG_SERVO_STICK_DEAD      60      /* 回中死区，|vy|小于此值保持上次角度不重复发 */
-#define CFG_SERVO_SEND_MS         120     /* 角度指令下发周期 ms，避免总线拥塞 */
+#define CFG_SERVO_SEND_MS          60     /* 摇杆增量更新周期，ms */
 #define CFG_SERVO_MOVE_MS         200     /* 舵机转到目标角度的用时 ms */
 
 /* 右摇杆上下(rc.arm)控 2 号舵机，按实车方向反转输入。 */
@@ -171,8 +182,13 @@
 #define CFG_SERVO2_ANGLE_MIN      30.0f
 #define CFG_SERVO2_ANGLE_MAX      150.0f
 #define CFG_SERVO2_STICK_DEAD     60      /* 回中死区，|arm|小于此值保持上次角度不重复发 */
-#define CFG_SERVO2_SEND_MS        120     /* 角度指令下发周期 ms，避免总线拥塞 */
+#define CFG_SERVO2_SEND_MS         60     /* 摇杆增量更新周期，ms */
 #define CFG_SERVO2_MOVE_MS        200     /* 舵机转到目标角度的用时 ms */
+#define CFG_SERVO2_LIFT_KEYS      0x60u   /* 左右摇杆按压 K1 + K2 */
+#define CFG_SERVO2_LIFT_SIGN      1       /* 抬臂方向，目标角增大为 +1，减小为 -1 */
+#define CFG_SERVO2_LIFT_DEG       50.0f
+#define CFG_SERVO2_LIFT_MS        500u
+#define CFG_SERVO2_LIFT_HOLD_MS   100u
 
 /* 上电复位角：确认位置模式后，固件会显式把 1/2 号舵机送到这两个角度
  * （0~270°，单位同 Servo_SetAngle）。默认的"回中"是 135°。
@@ -220,7 +236,7 @@
 /* ==================== 14. 场地方位（红蓝方）==================== */
 /* 红方：建筑区在左、中轴线在右；蓝方完全镜像。比赛抽签后现场设定。
  * 只在遥控器待机（STANDBY）时长按 K8 切换，自动阶段中按键无效。 */
-#define CFG_TEAM_SIDE_DEFAULT     0     /* 上电默认：0 = 红方，1 = 蓝方（当前=蓝方） */
+#define CFG_TEAM_SIDE_DEFAULT     1     /* 上电默认：0 = 红方，1 = 蓝方（当前=蓝方） */
 #define CFG_SIDE_KEY              0x10    /* 遥控器 K8（PA6，bit4） */
 #define CFG_SIDE_HOLD_MS          1500    /* 按住多久算一次换边 */
 #define CFG_SIDE_STICK_TH         200     /* 摇杆回中判定阈值（满杆1000）；太小会被中位漂移挡住按键 */

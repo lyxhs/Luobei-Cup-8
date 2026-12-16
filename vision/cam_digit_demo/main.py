@@ -14,8 +14,13 @@ import time as pytime
 # ---------------- 配置 ----------------
 # 模型优先用同目录那份（MaixVision 跑的时候会把它放到 /tmp，所以这里主要靠设备路径）
 _HERE = os.path.dirname(os.path.abspath(__file__))
-# 333104 是验证过能用的那版；335236 在 MaixHub 上量化塌陷了（永远输出同一个类）
-MODEL = os.path.join(_HERE, "model_333104.mud")
+# 336785 是用当前裁切素材重训的新版（val_acc 100%，labels 1/2/3，224x224）；
+# 找不到时依次回退到旧的 333104 / 335236
+MODEL = os.path.join(_HERE, "model_336785.mud")
+if not os.path.exists(MODEL):
+    MODEL = "/root/models/336785/model_336785.mud"
+if not os.path.exists(MODEL):
+    MODEL = "/root/cam_digit_demo/model_336785.mud"
 if not os.path.exists(MODEL):
     MODEL = "/root/models/333104/model_333104.mud"
 if not os.path.exists(MODEL):
@@ -35,9 +40,28 @@ TH_DOT_LOW = [[40, 100, -30, 50, 5, 127]]
 TH_RED = [[15, 100, 35, 127, 15, 127]]
 MIN_DOTS = 10
 MAX_DOTS = 120
-PAD = 1.30
+PAD = 1.45
 
 MIN_SIDE = 40               # 框太小直接跳过（太远了认不出来）
+
+# 投票 / 迟滞（参考 cam_digit/decide.py，适配单视角 demo）
+VOTE_N = 5                  # 看最近 5 次有效结果
+VOTE_KEEP = 3               # 5 次里至少 3 次同一个数
+REJECT_PROB = 0.55          # 单帧置信度低于此值直接丢，不进投票
+DIGIT_MIN_PROB = 0.65       # 投票窗口内平均置信度门槛
+DIGIT_MIN_DWELL_MS = 500    # 已锁定数字后，换数字要稳定驻留 0.5s
+VOTE_GAP_MS = 1500          # 超过 1.5s 没有有效票则清空投票窗口
+if os.environ.get("RELAX", "0") == "1":
+    VOTE_KEEP = 2
+    REJECT_PROB = 0.40
+    DIGIT_MIN_PROB = 0.50
+    DIGIT_MIN_DWELL_MS = 200
+
+# 可选：已有 YOLO 检测模型（335220，单类 sign，只找牌不认数字）
+# 默认关闭；设置 YOLO_MODEL=/root/models/335220/model_335220.mud 时优先用它找框，
+# 检不到框再回退到亮斑聚类。注意：335220 之前在相机上实测 conf 0.2/0.35 都是 0 框。
+YOLO_MODEL = os.environ.get("YOLO_MODEL", "")
+YOLO_CONF = float(os.environ.get("YOLO_CONF", "0.35"))
 
 
 # ---------------- 找牌 ----------------
@@ -178,6 +202,96 @@ def classify_square(sq):
     return str(classifier.labels[idx]), vals[idx]
 
 
+# ---------------- 投票 / 迟滞 ----------------
+class DigitVoter:
+    """最近 VOTE_N 次有效识别里至少 VOTE_KEEP 次一致且平均置信度过门槛才认定；
+    已认定后换数字需连续驻留 DIGIT_MIN_DWELL_MS，避免 1/2 来回跳。"""
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.hist = []          # [(label, prob), ...]
+        self.digit = None       # 已认定的数字
+        self.pending = None     # (候选数字, 起始 ms)
+        self.last_vote_ms = 0
+        self.rejected = 0
+
+    def feed(self, label, prob, now):
+        if label not in ("1", "2", "3") or prob < REJECT_PROB:
+            self.rejected += 1
+            return self.digit
+        if self.last_vote_ms and (now - self.last_vote_ms) > VOTE_GAP_MS:
+            self.hist = []
+            self.pending = None
+        self.last_vote_ms = now
+        self.hist.append((label, float(prob)))
+        self.hist = self.hist[-VOTE_N:]
+
+        votes = {}
+        for lab, p in self.hist:
+            votes[lab] = votes.get(lab, 0.0) + p
+        best = max(votes, key=votes.get)
+        cnt = sum(1 for lab, _ in self.hist if lab == best)
+        avg = votes[best] / cnt if cnt else 0.0
+        if cnt < VOTE_KEEP or avg < DIGIT_MIN_PROB:
+            return self.digit
+
+        if best == self.digit:
+            self.pending = None
+            return self.digit
+        if self.pending is None or self.pending[0] != best:
+            self.pending = (best, now)
+            return self.digit
+        if now - self.pending[1] >= DIGIT_MIN_DWELL_MS:
+            self.digit = best
+            self.pending = None
+        return self.digit
+
+
+# ---------------- 可选 YOLO 找牌 ----------------
+_yolo = None
+_yolo_tried = False
+
+
+def _get_yolo():
+    global _yolo, _yolo_tried
+    if not YOLO_MODEL or _yolo_tried:
+        return _yolo
+    _yolo_tried = True
+    for name in ("YOLOv5", "YOLO11"):
+        cls = getattr(nn, name, None)
+        if cls is None:
+            continue
+        try:
+            _yolo = cls(model=YOLO_MODEL)
+            print("YOLO 找牌:", YOLO_MODEL, name, "conf=%.2f" % YOLO_CONF, flush=True)
+            return _yolo
+        except Exception as exc:
+            print("YOLO 加载失败 %s: %s" % (name, exc), flush=True)
+    return None
+
+
+def _yolo_box(img):
+    det = _get_yolo()
+    if det is None:
+        return None
+    try:
+        objs = det.detect(img, conf_th=YOLO_CONF, iou_th=0.45)
+    except Exception as exc:
+        print("YOLO 检测异常:", exc, flush=True)
+        return None
+    if not objs:
+        return None
+    best = max(objs, key=lambda o: o.score)
+    bw, bh = int(best.w), int(best.h)
+    side = int(max(bw, bh) * 1.15)
+    side = max(8, min(side, min(img.width(), img.height())))
+    cx, cy = best.x + bw / 2.0, best.y + bh / 2.0
+    x = int(max(0, min(img.width() - side, cx - side / 2.0)))
+    y = int(max(0, min(img.height() - side, cy - side / 2.0)))
+    return (x, y, side)
+
+
 # ---------------- 串口 ----------------
 def crc8(data):
     c = 0
@@ -198,6 +312,20 @@ classifier = nn.Classifier(model=MODEL)
 print("模型:", MODEL, "类别:", classifier.labels, flush=True)
 
 cam = camera.Camera(CAM_W, CAM_H)
+
+# 手动曝光（可选）：EXPOSURE_US=600 GAIN=100 这样启动就锁死曝光，
+# 避免自动曝光在暗处把 LED 亮斑拖爆、点阵糊成一团。默认 0 = 自动。
+EXP_US = int(os.environ.get("EXPOSURE_US", "0"))
+GAIN = int(os.environ.get("GAIN", "0"))
+if EXP_US > 0:
+    try:
+        cam.exposure(EXP_US)
+        if GAIN > 0:
+            cam.gain(GAIN)
+        print("曝光锁定: %d us, 增益 %d" % (EXP_US, GAIN), flush=True)
+    except Exception as exc:
+        print("曝光设置失败:", exc, flush=True)
+
 disp = None
 try:
     disp = display.Display()
@@ -215,17 +343,24 @@ except Exception as exc:
     print("串口打开失败（不影响画面）:", exc, flush=True)
 
 # ---------------- 主循环 ----------------
+now = int(pytime.time() * 1000)
 last_tx = 0
-last_digit = None
-last_seen = 0
+last_seen = 0               # 最近一次有效看到牌的时间
 n = 0
+voter = DigitVoter()
 
 while not app.need_exit():
     img = cam.read()
     n += 1
+    now = int(pytime.time() * 1000)
 
-    box = find_sign(img)
+    box = None
+    if YOLO_MODEL:
+        box = _yolo_box(img)
+    if box is None:
+        box = find_sign(img)
     label, prob = None, 0.0
+    side = 0
 
     if box is not None:
         x, y, side = box
@@ -245,14 +380,26 @@ while not app.need_exit():
     else:
         img.draw_string(4, 4, "no sign", color=image.COLOR_RED, scale=1.0)
 
-    # 串口：500ms 一帧，没认出来也发 00
-    now = int(pytime.time() * 1000)
-    if label in ("1", "2", "3"):
-        last_digit = label
+    # 投票 / 迟滞
+    if label in ("1", "2", "3") and prob >= REJECT_PROB:
         last_seen = now
+        voted = voter.feed(label, prob, now)
+    else:
+        if label is not None:
+            voter.rejected += 1
+        voted = voter.digit
+    if label and voted:
+        img.draw_string(4, 4, "v=%s" % voted, color=image.COLOR_YELLOW, scale=1.0)
+
+    # 超过 KEEP_LAST_MS 没有有效识别就清空投票/认定，避免旧结论粘住
+    if last_seen and (now - last_seen) > KEEP_LAST_MS:
+        voter.reset()
+        last_seen = 0
+
+    # 串口：500ms 一帧，没认出来也发 00
     code = 0
-    if last_digit is not None and (now - last_seen) <= KEEP_LAST_MS:
-        code = int(last_digit)
+    if voter.digit is not None and last_seen and (now - last_seen) <= KEEP_LAST_MS:
+        code = int(voter.digit)
 
     if uart is not None and (now - last_tx) >= SEND_INTERVAL_MS:
         last_tx = now
@@ -264,7 +411,8 @@ while not app.need_exit():
             print("串口写失败:", exc, flush=True)
 
     if n % 30 == 0:
-        print("[%d] box=%s digit=%s %.2f 发=%02X" % (n, box, label, prob, code), flush=True)
+        print("[%d] box=%s raw=%s %.2f vote=%s 发=%02X" % (
+            n, box, label, prob, voter.digit, code), flush=True)
 
     if disp is not None:
         try:

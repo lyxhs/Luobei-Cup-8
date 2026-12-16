@@ -14,7 +14,7 @@
 
 判读
 ----
-    收到 AA 55 01 21 xx（xx 递增）      -> 相机心跳，链路通
+    收到 AA 55 01 24 xx（xx 递增）      -> 相机心跳，链路通
     收到 AA 55 01 22 xx                -> 灯色帧，链路通
     收到 AA 55 01 23 xx                -> 路线帧，链路通
     收到 AA 55 01 21 01 D7             -> 正好是我们刚发的 start（自环/回显，接线接反）
@@ -114,10 +114,12 @@ class Parser:
 
 
 def classify(cmd, data):
+    if cmd == 0x24:
+        return "相机心跳 CMD=0x24 DATA=0x%02X" % (data[0] if data else 0)
     if cmd == 0x21:
         if len(data) >= 1 and data[0] == 0x01:
             return "start 回显（自环/回显，检查接线是否接反）"
-        return "相机心跳 CMD=0x21 DATA=0x%02X" % (data[0] if data else 0)
+        return "start 帧 CMD=0x21 DATA=0x%02X" % (data[0] if data else 0)
     if cmd == 0x22:
         return "灯色 CMD=0x22 DATA=0x%02X" % (data[0] if data else 0)
     if cmd == 0x23:
