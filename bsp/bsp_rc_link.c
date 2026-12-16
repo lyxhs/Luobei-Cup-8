@@ -72,6 +72,7 @@ static void on_frame(void) {
             s_rc.vy = (int16_t)((uint16_t)d[2] | ((uint16_t)d[3] << 8));
             s_rc.w  = (int16_t)((uint16_t)d[4] | ((uint16_t)d[5] << 8));
             s_rc.stick_fresh = 1u;
+            s_rc.stick_frames++;
             s_last_stick_ms = HAL_GetTick();
         }
         if (len >= 8) {
@@ -156,6 +157,7 @@ void BSP_Rc_Init(void) {
     s_rc.w = 0;
     s_rc.arm = 0;
     s_rc.stick_fresh = s_rc.arm_fresh = 0;
+    s_rc.stick_frames = 0;
     s_rc.keys = 0;
     s_rc.keys_fresh = 0;
     s_rc.key_frames = 0;

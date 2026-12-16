@@ -31,6 +31,7 @@
 #define SERVO_MODE_SETTLE_MS    500u    /* PMOD 生效时间 */
 #define SERVO_QUEUE_LEN         4u      /* 指令队列深度 */
 #define SERVO_SPIN_T            9000u   /* 定圈圈数，代替手册的"无限"（实测 0000 = 0 圈） */
+#define SERVO_SIGNED_SPIN_MODE  5u      /* 定圈模式，P=1500±speed */
 
 /* 舵机状态，SWD Live Watch 展开看 */
 typedef struct {
@@ -54,9 +55,11 @@ uint8_t Servo_TryBootAngle(uint8_t id, float deg, uint16_t time_ms);
 uint8_t Servo_ReadBootMode(uint8_t id);
 /* 总线空闲时同步读取一次位置，0 表示没有有效回复。 */
 uint16_t Servo_ReadPositionSync(uint8_t id);
+/* 空闲时发送一个位置模式角度指令，返回底层串口发送结果。 */
+int Servo_SendPositionAngleSync(uint8_t id, float deg, uint16_t time_ms);
 
 /* 每拍传入当前按键方向。返回最近成功发送的方向，0 表示尚未启动或已发停转。 */
-int Servo_UpdateKeySpin(uint8_t id, int dir, uint16_t speed, uint32_t resend_ms);
+int Servo_UpdateKeySpin(uint8_t id, int dir, uint16_t speed, uint16_t turns, uint32_t resend_ms);
 
 /* 主循环每拍调用，发队列指令、收回复，不阻塞 */
 void Servo_Task(void);
