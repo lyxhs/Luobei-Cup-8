@@ -27,7 +27,6 @@ UART_DEV = "/dev/ttyS1"      # ttyS0 被 MaixVision 占了，别用
 UART_BAUD = 115200
 SEND_INTERVAL_MS = 500       # 2Hz，验收要求每 500ms 一帧
 OFF_HOLD_MS = 300            # 丢目标后保持一会儿再报灭，防单帧漏检闪一下
-HEARTBEAT_MS = 200           # 心跳 5Hz：跟目标、判色都无关，只证明程序还活着
 
 ENABLE_DISPLAY = True        # 不看画面时关掉，能省背光和送显的功耗
 
@@ -155,12 +154,11 @@ class ColorJudge:
 
 class MainUart:
     # 帧：AA 55 LEN CMD DATA... CRC8，LEN 是 DATA 字节数
-    # 灯色和心跳都是 1 字节数据，所以固定 6 字节，例如灭：AA 55 01 22 00 EF
-    # CMD 0x21 = 心跳，0x22 = 灯色，0x23 = 路线，跟固件 bsp_vision_uart.c 一一对应
+    # 灯色 1 字节数据，所以固定 6 字节，例如灭：AA 55 01 22 00 EF
+    # CMD 0x22 = 灯色，0x23 = 路线；0x21 是板→视觉的 START（不是心跳），视觉不发
     # 类别得按名字查表：333606 是 green=0/red=1/yellow=2，跟协议对不上
     # 另外绿灯是 02、黄灯是 03，老版是黄 02 绿 03，改协议最容易在这翻车
 
-    CMD_HEARTBEAT = 0x21     # 心跳：DATA 是递增序号，主控只用来判断视觉还在不在
     CMD_LIGHT = 0x22
     CMD_ROUTE = 0x23
     CODE = {"red": 0x01, "green": 0x02, "yellow": 0x03}
@@ -238,23 +236,6 @@ class MainUart:
         self.send_code(code)
         return True
 
-    def send_heartbeat(self, seq):
-        """心跳帧：AA 55 01 21 <序号> <CRC>。
-
-        单独发、无条件发，是因为它要回答的问题跟灯色无关：
-        「视觉程序还在跑吗」。判色关了、镜头前没灯、YOLO 这一帧卡了一下，
-        心跳都得照走，否则主控会当成视觉掉线。
-        """
-        if not self.enable or self.ser is None:
-            return
-        try:
-            self.ser.write(self.build_frame(self.CMD_HEARTBEAT, seq & 0xFF))
-            self._tx_error = False
-        except Exception as e:
-            if not self._tx_error:
-                print("[串口] 心跳发送失败:", e)
-                self._tx_error = True
-
 detector = nn.YOLOv5(model=model_path)
 cam = camera.Camera(detector.input_width(),
                     detector.input_height(),
@@ -282,8 +263,6 @@ def encode_objs(objs):
 _last_seen_ms = 0             # 上一次判出颜色的时刻
 _send_code = MainUart.OFF     # 当前要发的码
 _frame_cnt = 0
-_last_hb_ms = 0               # 上一次发心跳的时刻
-_hb_seq = 0                   # 心跳序号，0~255 循环
 
 while not app.need_exit():
     img = cam.read()
@@ -310,12 +289,8 @@ while not app.need_exit():
                 if best_color is None or obj.score > best_color[1]:
                     best_color = (color, obj.score)
 
-    # 心跳：不管有没有目标、判色开没开，每 200ms 一帧
-    if ENABLE_UART and now_ms - _last_hb_ms >= HEARTBEAT_MS:
-        _last_hb_ms = now_ms
-        _hb_seq = (_hb_seq + 1) & 0xFF
-        main_uart.send_heartbeat(_hb_seq)
-
+    # 心跳帧已删除：固件把 0x21 当板→视觉 START，视觉发 0x21 会被丢弃；
+    # 视觉在线由每 500ms 一帧的 0x22 灯色帧维持（固件 1500ms 无帧才判掉线）。
     # 判出颜色就发；丢了目标先撑一会儿，超过 OFF_HOLD_MS 再报灭
     if ENABLE_UART and ENABLE_COLOR_JUDGE:
         if best_color is not None:
