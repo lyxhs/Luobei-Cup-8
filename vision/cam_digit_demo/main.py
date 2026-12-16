@@ -9,7 +9,18 @@
 from maix import camera, display, image, nn, app
 import os
 import math
+import signal
 import time as pytime
+
+# MaixPy 默认只接管 SIGINT/SIGILL/SIGABRT，SIGTERM 走的是系统默认动作：
+# 进程被直接杀掉，来不及释放相机/VI 缓冲，下一次启动容易撞上
+# "No buffer space available" 或 SIGSEGV。这里把 SIGTERM 也转成正常退出，
+# 让主循环自己收尾（见文件末尾的清理代码）。
+def _on_sigterm(signum, frame):
+    print("收到 SIGTERM，准备退出", flush=True)
+    app.set_exit_flag(True)
+
+signal.signal(signal.SIGTERM, _on_sigterm)
 
 # ---------------- 配置 ----------------
 # 模型优先用同目录那份（MaixVision 跑的时候会把它放到 /tmp，所以这里主要靠设备路径）
@@ -420,3 +431,27 @@ while not app.need_exit():
         except Exception as exc:
             print("显示失败，后续只跑识别:", exc, flush=True)
             disp = None
+
+# ---------------- 正常退出 ----------------
+# 走到这里说明 app.need_exit() 为 True（收到 SIGTERM 或其它退出请求），
+# 按 串口 → 显示 → 相机 的顺序释放资源，保证下一次启动能直接拿到相机。
+print("退出主循环，释放资源...", flush=True)
+try:
+    if uart is not None:
+        uart.close()
+        print("串口已关闭", flush=True)
+except Exception as exc:
+    print("关闭串口异常:", exc, flush=True)
+try:
+    if disp is not None:
+        disp.close()
+        print("显示已关闭", flush=True)
+except Exception as exc:
+    print("关闭显示异常:", exc, flush=True)
+try:
+    if cam is not None and not cam.is_closed():
+        cam.close()
+        print("相机已关闭", flush=True)
+except Exception as exc:
+    print("关闭相机异常:", exc, flush=True)
+print("资源释放完成，正常退出", flush=True)
