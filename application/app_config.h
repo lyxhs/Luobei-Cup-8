@@ -97,8 +97,9 @@
  * 但第 2→3 次（进圈结束→出圈起点）不限制。 */
 #define CFG_CIRCLE_TAN_MIN_GAP_MS 500
 /* 出圈后多久内禁止通用直角判据。CIRCLE_DONE 同拍阶段就切到 FINISH，
- * 出口的切线/拐角图案会被立刻当成 90° 转掉；封锁 80ms 让车先走过去。 */
-#define CFG_CIRCLE_EXIT_GUARD_MS  80
+ * 出口的切线/拐角图案会被立刻当成 90° 转掉；封锁 1s 让车先离开出圈切线。
+ * 1s @0.17m/s ≈ 17cm，注意别把出圈后真正常里的直角弯也一起挡掉。 */
+#define CFG_CIRCLE_EXIT_GUARD_MS  1000
 #define CFG_CIRCLE_MIN_LOOP_MS    800    /* 出口两次"分开"之间至少隔多久 ms */
 #define CFG_CIRCLE_MAX_LOOP_MS    16000  /* 一直没出圈时的兜底，避免卡在绕圈 */
 /* 第1次"分开"后多久没等到第2次，判假分开并恢复。

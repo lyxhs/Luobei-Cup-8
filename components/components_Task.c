@@ -59,6 +59,10 @@ static uint8_t  s_circle_tan_base = 0U; /* 进圈完成时的切线数：出口 
 static uint8_t  s_red_tan3_cnt = 0U;
 /* 切点释放去抖：连续"非切点"拍数。初值给满，允许复位后第一次切线。 */
 static uint8_t  s_tan_low_cnt = 255U;
+/* 连续"非切点"的毫秒数：图案真正离开切点多久。
+ * 判断"第 1 条和第 2 条至少隔 500ms"要用它，而不是只用"距上一次边沿的时间"——
+ * 同一条切线图案停留超过 500ms、中间抖一下就会骗过边沿间隔。 */
+static float    s_tan_low_ms = 10000.0f;
 static uint8_t  s_after_circle = 0U;    /* 1 = 刚出圈、还没到下一个直角弯：用 After 权重表 */
 static uint8_t  s_big_err_cnt = 0U;     /* 大偏移持续拍数：够 TASK_BIG_ERR_N 就降速 */
 static uint8_t  s_all_turn_cnt = 0U;    /* FINISH 里"5 路全黑"连续拍数（出圈后直角弯用） */
@@ -112,6 +116,7 @@ static void Task_CircleReset(void) {
     s_circle_tan_base = 0U;
     s_red_tan3_cnt = 0U;
     s_tan_low_cnt = 255U;            /* 复位后第一次切线允许立即产生 */
+    s_tan_low_ms = 60000.0f;
     s_tan_gap_ms = 60000.0f;         /* 复位后第一次切线不受间隔限制 */
     s_after_circle = 0U;
     s_circle_arm_ms = 0.0f;
@@ -287,6 +292,7 @@ static int Circle_TangentEdge(GrayCirclePattern_t pat, float dt) {
         tan = 1;                              /* 红方第 3 条切线的兜底 */
     }
 
+    float low_before = s_tan_low_ms;   /* 本拍上升沿之前，图案已经离开切点多久 */
     int rise = 0;
     if (tan) {
         /* 上升沿必须满足：上一拍不是切点，且此前已连续 TASK_TAN_RELEASE_N 拍不是切点。
@@ -296,8 +302,14 @@ static int Circle_TangentEdge(GrayCirclePattern_t pat, float dt) {
             rise = 1;
         }
         s_tan_low_cnt = 0U;
-    } else if (s_tan_low_cnt < 255U) {
-        s_tan_low_cnt++;
+        s_tan_low_ms = 0.0f;
+    } else {
+        if (s_tan_low_cnt < 255U) {
+            s_tan_low_cnt++;
+        }
+        if (s_tan_low_ms < 60000.0f) {
+            s_tan_low_ms += dt * 1000.0f;
+        }
     }
     s_circle_prev_tan = tan;
 
@@ -316,13 +328,18 @@ static int Circle_TangentEdge(GrayCirclePattern_t pat, float dt) {
         uint8_t exit_cnt = (uint8_t)(s_circle_tan_total - s_circle_tan_base);
         int need_gap = 0;
 
-        if (s_circle_state == CIRCLE_ARMED && s_circle_splits >= 1U) {
-            need_gap = 1;                   /* 进圈的第 2 次 */
+        if (s_circle_tan_total == 1U) {
+            /* 进圈的第 2 条切线：与第 1 条至少隔 tan_min_gap_ms。
+             * 用 total 而不是 splits 来判断——第 1 条如果是在进圈转弯期间扫到的，
+             * splits 还没更新，原来的条件会让 500ms 间隔完全失效。 */
+            need_gap = 1;
         } else if (s_circle_state == CIRCLE_RUN && exit_cnt >= 1U) {
             need_gap = 1;                   /* 出圈的第 2 次 */
         }
 
-        if (need_gap && s_tan_gap_ms < (float)s_circle_cfg.tan_min_gap_ms) {
+        if (need_gap &&
+            (s_tan_gap_ms < (float)s_circle_cfg.tan_min_gap_ms ||
+             low_before < (float)s_circle_cfg.tan_min_gap_ms)) {
             rise = 0;                       /* 同一对里两次切线挨太近，这次作废 */
         }
 
