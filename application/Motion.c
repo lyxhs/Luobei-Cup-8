@@ -134,6 +134,8 @@ static TaskMissionCfg_t s_mission_cfg = {
     .route           = CFG_ROUTE_DEFAULT,
     .confirm_n       = CFG_ROUTE_CONFIRM_N,
     .finish_vx       = CFG_FINISH_VX,
+    .route_start_guard_ms = CFG_ROUTE_START_GUARD_MS,
+    .route3_first_tan_ms = CFG_ROUTE3_FIRST_TAN_MS,
     .route_run_guard_ms = CFG_ROUTE_RUN_GUARD_MS,
     .route_all_guard_ms = CFG_ROUTE_ALL_GUARD_MS,
 };

@@ -51,6 +51,8 @@ typedef struct {
     uint8_t route;      /* 路线号：1 = 左，2 = 直行，3 = 右（蓝方自动镜像） */
     uint8_t confirm_n;  /* 标记确认拍数（防抖），10ms/拍 */
     float   finish_vx;  /* 出圈后再转完一个直角弯的巡航速度 m/s（0 = 不提速） */
+    uint16_t route_start_guard_ms; /* 车正式开始移动后多久内不检测选路 ALL（0 = 不封锁） */
+    uint16_t route3_first_tan_ms;  /* 3 号路过交汇点后多久没检测到第 1 个切点就自动认为已检测到（0 = 关闭） */
     uint16_t route_run_guard_ms; /* 选路完成后多久内禁止判交汇点（0 = 不封锁） */
     uint16_t route_all_guard_ms; /* 选路 ALL 之后多久内禁止通用直角判据（0 = 不封锁） */
 } TaskMissionCfg_t;
