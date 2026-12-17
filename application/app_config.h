@@ -142,7 +142,8 @@
 #define CFG_RC_TRANSLATE_YAW_KP  2.0f     /* 航向误差反馈系数，1/s */
 #define CFG_RC_TRANSLATE_YAW_KD  0.25f    /* 角速度阻尼 */
 #define CFG_RC_TRANSLATE_YAW_MAX 0.30f    /* 航向修正上限，rad/s */
-#define CFG_RC_TRANSLATE_HOLD_MS 2000u
+#define CFG_RC_TRANSLATE_HOLD_MS  500u
+#define CFG_K8_DOUBLE_MS         350u
 #define CFG_RC_TRANSLATE_FB_MS   100u    /* 平移提示每个方向的短转时间 */
 /* 遥控失联后先停车多久再回 AUTO。设 0 = 立即回自动。
  * 200ms 的作用：刚上电/短暂丢帧时先别动，确认真的没有遥控再切自动。 */
@@ -197,6 +198,7 @@
 #define CFG_SERVO2_JOG_STEP_DEG   12.0f  /* 满杆单步，从实测角度起算 */
 #define CFG_SERVO2_JOG_MOVE_MS    100u
 #define CFG_SERVO2_JOG_SETTLE_MS  25u
+#define CFG_SERVO2_LIFT_DELTA_DEG 20.0f  /* 双击 K8，目标角增大对应逆时针 */
 #define CFG_SERVO2_MOVE_MS        200     /* 舵机转到目标角度的用时 ms */
 
 /* 2 号舵机上电确认位置模式后，使用实车标定的复位角。 */
