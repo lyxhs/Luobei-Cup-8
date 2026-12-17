@@ -39,6 +39,8 @@ static uint32_t s_hold_until;
 
 typedef struct {
     int sent_dir;
+    uint16_t sent_speed;
+    uint8_t confirm_stop;
     uint8_t settling;
     uint32_t mode_sent_ms;
     uint32_t spin_sent_ms;
@@ -532,44 +534,69 @@ uint16_t Servo_ReadPositionSync(uint8_t id)
     return (Servo_State.pos_valid & (1u << (id - 1u))) ? Servo_State.pos[id - 1u] : 0u;
 }
 
+int Servo_SendPositionAngleSync(uint8_t id, float deg, uint16_t time_ms)
+{
+    if (id < 1u || id > SERVO_ID_MAX || !Servo_IsIdle()) return -1;
+    uint8_t index = id - 1u;
+    if (!(Servo_State.mode_valid & (1u << index)) || Servo_State.mode[index] != 1u) return -1;
+    if (Servo_SetAngle(id, deg, time_ms) != 0 || run_boot_job() != 0) return -1;
+    return 0;
+}
+
 /* 长按只保留最新意图，避免松键后执行队列中残留的旋转命令。
  * 模式切换的等待只作用于该 ID，期间其他舵机仍能收停转指令。 */
-int Servo_UpdateKeySpin(uint8_t id, int dir, uint16_t speed, uint32_t resend_ms)
+int Servo_UpdateKeySpin(uint8_t id, int dir, uint16_t speed, uint16_t turns, uint32_t resend_ms)
 {
     if (id < 1u || id > SERVO_ID_MAX) return 0;
     uint8_t index = id - 1u;
     KeySpinState *spin = &s_spin[index];
-    if (s_state != SERVO_ST_IDLE) return spin->sent_dir;
+    if (!Servo_IsIdle()) return spin->sent_dir;
 
     ServoJob_t job = {0};
-    if (speed == 0u) dir = 0;
+    if (speed == 0u || turns == 0u || turns > 9999u) dir = 0;
     if (spin->sent_dir != 0 && dir != spin->sent_dir) {
         build_move(job.cmd, id, 1500u, 0u);
-        if (send_now(&job) == 0) spin->sent_dir = 0;
+        if (send_now(&job) == 0) {
+            spin->sent_dir = 0;
+            spin->confirm_stop = 1u;
+            spin->spin_sent_ms = HAL_GetTick();
+        }
         return spin->sent_dir;
     }
-    if (dir == 0) return 0;
     uint32_t now = HAL_GetTick();
-    if (spin->settling && now - spin->mode_sent_ms < SERVO_MODE_SETTLE_MS) return 0;
-    spin->settling = 0u;
-    uint8_t mode = dir > 0 ? 5u : 6u;
-    uint8_t mask = (uint8_t)(1u << index);
-    if (!(Servo_State.mode_valid & mask) || Servo_State.mode[index] != mode) {
-        build_mode(job.cmd, id, mode);
-        if (send_now(&job) == 0) {
-            spin->settling = 1u;
-            spin->mode_sent_ms = HAL_GetTick();
-            Servo_State.mode[index] = mode;
-            Servo_State.mode_valid |= mask;
+    if (dir == 0) {
+        /* 控制帧无应答，松杆后补发一次零速。 */
+        if (spin->confirm_stop && now - spin->spin_sent_ms >= 20u) {
+            build_move(job.cmd, id, 1500u, 0u);
+            if (send_now(&job) == 0) spin->confirm_stop = 0u;
         }
         return 0;
     }
-    if (spin->sent_dir != 0 && now - spin->spin_sent_ms < resend_ms) return spin->sent_dir;
+    if (spin->settling && now - spin->mode_sent_ms < SERVO_MODE_SETTLE_MS) return 0;
+    if (spin->settling) {
+        spin->settling = 0u;
+        (void)Servo_ReadBootMode(id);
+        return 0;
+    }
+    uint8_t mask = (uint8_t)(1u << index);
+    if (!(Servo_State.mode_valid & mask) || Servo_State.mode[index] != SERVO_SIGNED_SPIN_MODE) {
+        build_mode(job.cmd, id, SERVO_SIGNED_SPIN_MODE);
+        if (send_now(&job) == 0) {
+            spin->settling = 1u;
+            spin->mode_sent_ms = HAL_GetTick();
+            Servo_State.mode_valid &= (uint8_t)~mask;
+        }
+        return 0;
+    }
     if (speed > 500u) speed = 500u;
-    build_move(job.cmd, id, (uint16_t)(1500u + speed), SERVO_SPIN_T);
+    uint32_t due_ms = spin->sent_speed == speed ? resend_ms : 20u;
+    if (spin->sent_dir != 0 && now - spin->spin_sent_ms < due_ms) return spin->sent_dir;
+    build_move(job.cmd, id, (uint16_t)(dir > 0 ? 1500 + speed : 1500 - speed), turns);
     if (send_now(&job) == 0) {
         spin->sent_dir = dir;
+        spin->sent_speed = speed;
         spin->spin_sent_ms = HAL_GetTick();
+        spin->confirm_stop = 0u;
     }
     return spin->sent_dir;
 }

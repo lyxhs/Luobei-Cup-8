@@ -27,6 +27,7 @@ typedef struct {
     int16_t w;         /* 摇杆转向 -1000~+1000，+ 左转 */
     int16_t arm;       /* 右摇杆上下 -1000~+1000，机械臂用（遥控端第 4 轴） */
     uint8_t stick_fresh;
+    uint32_t stick_frames; /* 前三个摇杆轴的有效帧计数 */
     uint8_t arm_fresh;
     uint8_t keys;      /* 按键掩码 */
     uint8_t keys_fresh;

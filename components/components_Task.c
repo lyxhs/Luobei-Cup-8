@@ -366,6 +366,23 @@ static void Task_Circle_Tick(float dt, int tangent_edge) {
     switch (s_circle_state) {
 
     case CIRCLE_ARMED:
+        /* 3 号路：过交汇点（进圆转弯结束）后 s_phase_ms 从 0 起算，
+         * 若 1s（CFG_ROUTE3_FIRST_TAN_MS）内一个切点都没检测到，
+         * 自动认为第 1 个切点已检测到：等价于一次有效切线边沿，
+         * 把 splits / tan_total 各加 1，让下一个真实切点作为第 2 个凑满进圈。
+         * 用 tan_total == 0 保证整个进圈过程只补一次（超时清 splits 后也不会再补）。 */
+        if (s_mission_cfg.route == 3U &&
+            s_mission_cfg.route3_first_tan_ms != 0U &&
+            s_phase == TASK_PHASE_CIRCLE &&
+            s_circle_splits == 0U &&
+            s_circle_tan_total == 0U &&
+            s_phase_ms >= s_mission_cfg.route3_first_tan_ms) {
+            s_circle_splits = 1U;
+            s_circle_tan_total = 1U;
+            s_circle_arm_ms = 0.0f;
+            break;
+        }
+
         /* 第一次"分开"就等于已经离开直线、拐到圆弧上了：
          * 立刻切软权重表 + 压住直角转弯判断，否则圆弧会把车往右拽，
          * 拽到 S1 也压黑就变成 S0+S1+S2，直接被当成直角弯。 */
@@ -504,7 +521,7 @@ static int Task_TurnLogicEnabled(void) {
  * 这个数越大越保守：太小会被单拍毛刺误触发，太大又会"漏弯"——
  * 因为真实图案经过拐角时中间常插几拍 Straight/All，一次不是 L/R 就清零重来。
  * 它和"不漏弯"是同一个旋钮的两端，调之前先确认传感器读数本身是干净的。 */
-#define TASK_TURN_CONFIRM_N        4U
+#define TASK_TURN_CONFIRM_N        5U
 
 /* 直行延时里的方向保险：连续多少拍看到"反方向"图案才翻方向。
  * 3 拍 ≈ 30~45ms，只纠正明显反了的情况，避免被单拍毛刺带跑。 */
@@ -597,6 +614,15 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
     switch (s_phase) {
 
     case TASK_PHASE_ROUTE_SELECT:
+        /* 车正式开始移动后的一小段时间内不检测选路 ALL：
+         * s_phase_ms 只在 Task_Update 未 hold 时累加，hold 期间冻结，
+         * 所以它从脱离 hold、车开始走的那一刻从 0 起算。
+         * 封锁期内清零 ready/cnt，封锁结束后要重新看到非 ALL 再数 ALL。 */
+        if (s_phase_ms < s_mission_cfg.route_start_guard_ms) {
+            s_route_ready = 0U;
+            s_phase_cnt = 0U;
+            break;
+        }
         if (gray != TaskGray_All) {
             s_route_ready = 1U;
         }
@@ -608,10 +634,15 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
         if (s_phase_cnt >= s_mission_cfg.confirm_n) {
             s_phase_cnt = 0U;
             s_phase_ms = 0U;
+            /* 选路方向由路线号唯一确定，不能走 Task_StartTurn：
+             * 那个版本会打开"直行延时里连续看到反方向就翻方向"的保险，
+             * 车压过选路 ALL 横线时，两侧探头先后离开横线，稍微一偏就会出现
+             * 3 拍反方向图案，把 3 号路的右转翻成左转（跑到 1 号路）。
+             * 阶段机自己发起的转弯一律用 Task_StartTurnEx（不做纠偏）。 */
             if (s_mission_cfg.route == 1U) {
-                Task_StartTurn(Task_MirrorLeft(1));
+                Task_StartTurnEx(Task_MirrorLeft(1), 0.0f, 0.0f, 0);
             } else if (s_mission_cfg.route == 3U) {
-                Task_StartTurn(Task_MirrorLeft(0));
+                Task_StartTurnEx(Task_MirrorLeft(0), 0.0f, 0.0f, 0);
             }
             s_phase = TASK_PHASE_ROUTE_RUN;
         }
@@ -638,14 +669,14 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
             }
             if (s_phase_cnt >= s_mission_cfg.confirm_n) {
                 s_phase_cnt = 0U;
-                Task_StartTurnEx(Task_MirrorLeft(1), 0.3f, 1.0f, 0);   /* 蓝右 / 红左 */
+                Task_StartTurnEx(Task_MirrorLeft(1), 0.45f, 1.0f, 0);   /* 蓝右 / 红左 */
                 s_phase = TASK_PHASE_CIRCLE;
                 s_phase_ms = 0U;
                 s_light_armed = 1U;
                 Task_CircleReset();
             }
         } else if (s_mission_cfg.route == 3U) {
-            if (mgray == TaskGray_TurnLeft) {
+            if (mgray == TaskGray_All||mgray == TaskGray_TurnRight) {
                 if (s_phase_cnt < 65535U) { s_phase_cnt++; }
             } else {
                 s_phase_cnt = 0U;

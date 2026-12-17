@@ -92,7 +92,7 @@
  * 不直接比"全程第 3 次"是因为绕圆时 S1 常常一直黑、图案不再产生上升沿，
  * 第 3 个边沿可能永远不来；按"进圈后的增量"数才稳。 */
 /* 出圈要"进圈后再数 2 个切线"（全程第 3、4 次）。 */
-#define CFG_CIRCLE_EXIT_TANGENT_N 2
+#define CFG_CIRCLE_EXIT_TANGENT_N 5
 /* 同一对切线之间的最小间隔 ms：第 1↔2 次（进圈）和第 3↔4 次（出圈）都要满足，
  * 但第 2→3 次（进圈结束→出圈起点）不限制。 */
 #define CFG_CIRCLE_TAN_MIN_GAP_MS 500
@@ -112,11 +112,19 @@
 /* ==================== 10. 路线选择（任务阶段机）==================== */
 /* 路线号 1=左边通道 2=中间直行 3=右边通道（红方；蓝方整体镜像） */
 #define CFG_ROUTE_CONFIRM_N  2    /* 标记确认拍数（10ms/拍），防压线抖动误判 */
-#define CFG_ROUTE_DEFAULT    2    /* 当前固定走 2 号路（1左 2直 3右，红方视角） */
+#define CFG_ROUTE_DEFAULT    3    /* 当前固定走 2 号路（1左 2直 3右，红方视角） */
 /* 发车后最多等号码牌多久，超时按 CFG_ROUTE_DEFAULT 走。
  * 计时从进入 AUTO 开始，是固定时间窗，**心跳不会重置它**：
  * 就算视觉一直在发心跳、但 8s 内没有 0x23 路线帧，也照常发车走默认路线。 */
 #define CFG_ROUTE_WAIT_MS    8000
+/* 车正式开始移动（脱离 hold）后多久内不检测选路 ALL。
+ * 发车初期探头可能还压在起跑横线/启动区图案上，很容易把起步图案当成选路横线。
+ * 1500ms @0.17m/s ≈ 25.5cm；0 = 不封锁。 */
+#define CFG_ROUTE_START_GUARD_MS 1500
+/* 3 号路过了交汇点（拐进圆的那次转弯结束）后，这么久内没检测到第 1 个切点，
+ * 就自动认为第 1 个切点已经检测到（把进圈切点计数直接加 1），让下一个切点
+ * 能凑满 enter_splits 进圈。避免第 1 个切点漏检导致一直不进圆。0 = 关闭。 */
+#define CFG_ROUTE3_FIRST_TAN_MS 1000
 #define CFG_ROUTE_RUN_GUARD_MS 5000 /* 选路（拐上横线）之后多久内禁止判交汇点，0=不封锁 */
 /* 选路 ALL 之后，通用直角判据先封锁这么久（2 号路）。
  * ALL 是横线，车离开时如果有一点偏航，会先出现单侧三黑（S3/S4/S5 或 S1/S2/S3），
@@ -131,6 +139,11 @@
 #define CFG_RC_VX_MAX            1.00f    /* 手动模式满杆前进/后退速度 m/s */
 #define CFG_RC_WZ_MAX            1.50f    /* 手动模式满杆自转角速度 rad/s */
 #define CFG_RC_TRANSLATE_MAX     0.80f    /* 平移模式的车体速度上限 m/s */
+#define CFG_RC_TRANSLATE_YAW_KP  2.0f     /* 航向误差反馈系数，1/s */
+#define CFG_RC_TRANSLATE_YAW_KD  0.25f    /* 角速度阻尼 */
+#define CFG_RC_TRANSLATE_YAW_MAX 0.30f    /* 航向修正上限，rad/s */
+#define CFG_RC_TRANSLATE_HOLD_MS 2000u
+#define CFG_RC_TRANSLATE_FB_MS   100u    /* 平移提示每个方向的短转时间 */
 /* 遥控失联后先停车多久再回 AUTO。设 0 = 立即回自动。
  * 200ms 的作用：刚上电/短暂丢帧时先别动，确认真的没有遥控再切自动。 */
 #define CFG_RC_LOST_STOP_MS      200
@@ -167,36 +180,26 @@
 #define CFG_VISION_DEBUG_VX       0.12f   /* 台架绿灯前进速度 m/s */
 
 /* ==================== 13. 舵机（bsp_servo）==================== */
-/* 右摇杆控制关节转动方向及速度，回中保持最近目标角。 */
-#define CFG_SERVO_STICK_RATE       60.0f  /* 满杆每秒目标角变化量 */
-#define CFG_SERVO_STICK_MOVE_MS    100u   /* 增量指令的舵机运动时间 */
+/* 右摇杆左右控制 1 号连续旋转，回中停止。 */
 #define CFG_SERVO_CTRL_ID         1u      /* 摇杆控制的舵机 ID */
-#define CFG_SERVO_ANGLE_MIN       20.0f
-#define CFG_SERVO_ANGLE_MAX       150.0f
-#define CFG_SERVO_STICK_DEAD      60      /* 回中死区，|vy|小于此值保持上次角度不重复发 */
-#define CFG_SERVO_SEND_MS          60     /* 摇杆增量更新周期，ms */
-#define CFG_SERVO_MOVE_MS         200     /* 舵机转到目标角度的用时 ms */
+#define CFG_SERVO1_STOP_DEAD      140    /* 进入中位即停 */
+#define CFG_SERVO1_START_DEAD     200    /* 离开中位后连续两帧才启动 */
+#define CFG_SERVO1_SPIN_MIN       180u
+#define CFG_SERVO1_SPIN_MAX       320u
+#define CFG_SERVO1_SPIN_TURNS       1u   /* 有效输入持续续发，每条指令仅允许一圈 */
+#define CFG_SERVO1_SPIN_RESEND_MS  80u
 
 /* 右摇杆上下(rc.arm)控 2 号舵机，按实车方向反转输入。 */
 #define CFG_SERVO2_ID             2u      /* 2 号舵机 ID */
 #define CFG_SERVO2_ANGLE_MIN      30.0f
 #define CFG_SERVO2_ANGLE_MAX      150.0f
 #define CFG_SERVO2_STICK_DEAD     60      /* 回中死区，|arm|小于此值保持上次角度不重复发 */
-#define CFG_SERVO2_SEND_MS         60     /* 摇杆增量更新周期，ms */
+#define CFG_SERVO2_JOG_STEP_DEG   12.0f  /* 满杆单步，从实测角度起算 */
+#define CFG_SERVO2_JOG_MOVE_MS    100u
+#define CFG_SERVO2_JOG_SETTLE_MS  25u
 #define CFG_SERVO2_MOVE_MS        200     /* 舵机转到目标角度的用时 ms */
-#define CFG_SERVO2_LIFT_KEYS      0x60u   /* 左右摇杆按压 K1 + K2 */
-#define CFG_SERVO2_LIFT_SIGN      1       /* 抬臂方向，目标角增大为 +1，减小为 -1 */
-#define CFG_SERVO2_LIFT_DEG       50.0f
-#define CFG_SERVO2_LIFT_MS        500u
-#define CFG_SERVO2_LIFT_HOLD_MS   100u
 
-/* 上电复位角：确认位置模式后，固件会显式把 1/2 号舵机送到这两个角度
- * （0~270°，单位同 Servo_SetAngle）。默认的"回中"是 135°。
- *
- * 方向：数值变大是一个方向、变小是另一个方向，哪边是"顺时针"取决于舵机装配朝向。
- * 实测这颗是反的，所以用 135 - 偏移：195→75、155→115。
- * 如果以后装法变了，两个数在 0~270 内对调即可。 */
-#define CFG_SERVO_BOOT_ANGLE      75.0f   /* 1 号：能动的那个位置（135 会顶死） */
+/* 2 号舵机上电确认位置模式后，使用实车标定的复位角。 */
 #define CFG_SERVO2_BOOT_ANGLE     115.0f  /* 2 号 */
 
 /* 两颗舵机共用启动时限，含初始等待。每轮只查询还没回复的 ID。 */
@@ -236,7 +239,7 @@
 /* ==================== 14. 场地方位（红蓝方）==================== */
 /* 红方：建筑区在左、中轴线在右；蓝方完全镜像。比赛抽签后现场设定。
  * 只在遥控器待机（STANDBY）时长按 K8 切换，自动阶段中按键无效。 */
-#define CFG_TEAM_SIDE_DEFAULT     1     /* 上电默认：0 = 红方，1 = 蓝方（当前=蓝方） */
+#define CFG_TEAM_SIDE_DEFAULT     0     /* 上电默认：0 = 红方，1 = 蓝方（当前=蓝方） */
 #define CFG_SIDE_KEY              0x10    /* 遥控器 K8（PA6，bit4） */
 #define CFG_SIDE_HOLD_MS          1500    /* 按住多久算一次换边 */
 #define CFG_SIDE_STICK_TH         200     /* 摇杆回中判定阈值（满杆1000）；太小会被中位漂移挡住按键 */
