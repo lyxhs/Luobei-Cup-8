@@ -1,0 +1,10 @@
+#!/bin/sh
+# /etc/init.d/S98digit_switch —— 开机挂上“数字牌发完切红绿灯”的日志监听
+# 只新增这一个启动项；不改 S99cam_digit_demo / startdemo.sh / watchdemo.sh
+# 停用：把本文件移出 /etc/init.d
+case "$1" in
+start)
+  cd /root
+  DIGIT_PATTERN=cam_digit_demo/main.py MAIN_SCRIPT=/root/detector_traficlight/light1.6/main.py MAIN_PATTERN=light1.6/main.py DIGIT_LOG=/tmp/demo.log SWITCH_DELAY_S=30 setsid python3 -u /root/detector_traficlight/light1.6/listen_start.py --watch-log >> /tmp/listen.log 2>&1 < /dev/null &
+  ;;
+esac

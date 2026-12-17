@@ -293,10 +293,25 @@ static void Servo_RecoverManual(uint8_t id, volatile int *mode, volatile float *
 
 
 /* 大臂每步从实测位置重新起算，给上一条位置指令留出执行和稳定时间。 */
-static void Servo2_Jog(int active) {
+static void Servo2_Jog(int active, uint8_t lift_request) {
     static uint32_t next_step;
     static int last_pos;
-    if (!active) {
+    static uint8_t lifting;
+    static float lift_goal;
+    static uint32_t lift_deadline;
+    if (active) lifting = 0u; /* 摇杆优先。 */
+    if (lift_request && !active && !lifting && Servo2_Boot_Mode_Val == 1) {
+        lifting = 1u;
+        lift_deadline = HAL_GetTick() + 800u;
+        last_pos = 0;
+    }
+    if (lifting) {
+        RcLinkData_t rc = BSP_Rc_Get();
+        if (!rc.alive || !rc.arm_fresh || !rc.stick_fresh ||
+            Rc_EffectiveMode(rc) != RC_MODE_MANUAL ||
+            (int32_t)(HAL_GetTick() - lift_deadline) >= 0) lifting = 0u;
+    }
+    if (!active && !lifting) {
         last_pos = 0;
         return;
     }
@@ -305,6 +320,7 @@ static void Servo2_Jog(int active) {
     int pos = Servo_ReadPositionSync(CFG_SERVO2_ID);
     Servo2_Feedback_P_Val = pos;
     if (!pos) {
+        lifting = 0u;
         Servo2_Jog_Result_Val = -1;
         return;
     }
@@ -312,30 +328,53 @@ static void Servo2_Jog(int active) {
 
     BSP_Rc_Task();
     RcLinkData_t latest = BSP_Rc_Get();
-    if (!latest.arm_fresh || Rc_EffectiveMode(latest) != RC_MODE_MANUAL) return;
+    if (!latest.arm_fresh || Rc_EffectiveMode(latest) != RC_MODE_MANUAL) {
+        lifting = 0u;
+        return;
+    }
     int stick = -(int)latest.arm;
     int travel = stick > 0 ? stick : -stick;
-    if (travel <= CFG_SERVO2_STICK_DEAD) return;
+    if (lifting && travel > CFG_SERVO2_STICK_DEAD) {
+        lifting = 0u;
+        return;
+    }
+    if (!lifting && travel <= CFG_SERVO2_STICK_DEAD) return;
     if (travel > CFG_RC_STICK_MAX) travel = CFG_RC_STICK_MAX;
     float fraction = (float)(travel - CFG_SERVO2_STICK_DEAD) /
                      (CFG_RC_STICK_MAX - CFG_SERVO2_STICK_DEAD);
     float step = 2.0f + (CFG_SERVO2_JOG_STEP_DEG - 2.0f) * fraction;
     float current = (pos - 500) * 0.135f;
+    if (lifting == 1u) {
+        lift_goal = Clampf(current + CFG_SERVO2_LIFT_DELTA_DEG,
+                            CFG_SERVO2_ANGLE_MIN, CFG_SERVO2_ANGLE_MAX);
+        lifting = 2u;
+    }
+    if (lifting) {
+        stick = 1;
+        step = Clampf(lift_goal - current, 0.0f, CFG_SERVO2_JOG_STEP_DEG);
+        if (step < 0.3f) {
+            lifting = 0u;
+            return;
+        }
+    }
     float target = Clampf(current + (stick > 0 ? step : -step),
                           CFG_SERVO2_ANGLE_MIN, CFG_SERVO2_ANGLE_MAX);
     float delta = target - current;
     if ((stick > 0 && delta < 0.3f) || (stick < 0 && delta > -0.3f) ||
         delta > step + 0.15f || delta < -step - 0.15f) {
+        lifting = 0u;
         Servo2_Jog_Result_Val = -2;
         return;
     }
     float target_change = target - Servo2_Cmd_Angle_Val;
     if (last_pos && pos - last_pos >= -2 && pos - last_pos <= 2 &&
         target_change > -0.3f && target_change < 0.3f) {
+        lifting = 0u;
         Servo2_Jog_Result_Val = -4;
         return;
     }
     if (Servo_SendPositionAngleSync(CFG_SERVO2_ID, target, CFG_SERVO2_JOG_MOVE_MS) != 0) {
+        lifting = 0u;
         Servo2_Jog_Result_Val = -3;
         return;
     }
@@ -371,20 +410,36 @@ static void Side_Switch(void) {
 volatile int Rc_Translate_Val = 0;
 static uint8_t s_translate_hint;
 
-/* 手动长按切平移，待机长按换边。按键帧过期后要先松开才能重试。 */
-static void K8_Update(RcLinkData_t rc, uint8_t mode) {
-    static uint32_t started_at;
-    static uint8_t ready, held, press_mode;
+/* 手动长按切平移，双击抬臂；待机长按换边。 */
+static uint8_t K8_Update(RcLinkData_t rc, uint8_t mode) {
+    static uint32_t started_at, last_tap;
+    static uint8_t ready, held, press_mode, tap_pending;
     uint32_t now = HAL_GetTick();
     if (mode != RC_MODE_MANUAL || !rc.alive) Rc_Translate_Val = 0;
     if (!rc.alive || !rc.keys_fresh || mode == RC_MODE_AUTO || (held && mode != press_mode)) {
-        held = ready = 0u;
-        return;
+        held = ready = tap_pending = 0u;
+        return 0u;
     }
+    if (mode != RC_MODE_MANUAL || (tap_pending && now - last_tap > CFG_K8_DOUBLE_MS)) {
+        tap_pending = 0u;
+    }
+    uint8_t centered = rc.stick_fresh &&
+                       rc.vx > -CFG_SIDE_STICK_TH && rc.vx < CFG_SIDE_STICK_TH &&
+                       rc.w > -CFG_SIDE_STICK_TH && rc.w < CFG_SIDE_STICK_TH;
     if (!(rc.keys & CFG_SIDE_KEY)) {
+        uint8_t short_press = held && mode == RC_MODE_MANUAL && centered &&
+                              now - started_at < CFG_RC_TRANSLATE_HOLD_MS;
         ready = 1u;
         held = 0u;
-        return;
+        if (short_press) {
+            if (tap_pending) {
+                tap_pending = 0u;
+                return 1u;
+            }
+            last_tap = now;
+            tap_pending = 1u;
+        }
+        return 0u;
     }
     if (ready) {
         started_at = now;
@@ -393,16 +448,15 @@ static void K8_Update(RcLinkData_t rc, uint8_t mode) {
         held = 1u;
     }
     uint32_t threshold = mode == RC_MODE_MANUAL ? CFG_RC_TRANSLATE_HOLD_MS : CFG_SIDE_HOLD_MS;
-    if (!held || now - started_at < threshold || !rc.stick_fresh ||
-        rc.vx <= -CFG_SIDE_STICK_TH || rc.vx >= CFG_SIDE_STICK_TH ||
-        rc.w <= -CFG_SIDE_STICK_TH || rc.w >= CFG_SIDE_STICK_TH) return;
-    held = 0u;
+    if (!held || now - started_at < threshold || !centered) return 0u;
+    held = tap_pending = 0u;
     if (mode == RC_MODE_MANUAL) {
         Rc_Translate_Val ^= 1;
         s_translate_hint = Rc_Translate_Val ? 1u : 0u;
     } else {
         Side_Switch();
     }
+    return 0u;
 }
 
 /* 右摇杆优先。平移提示依次向两个方向短转，松杆或断链时只刷新有限圈数指令。 */
@@ -724,7 +778,7 @@ void Tracking_Motion(void) {
     rc_mode = RC_MODE_STANDBY;        /* 台架模式：不看遥控，只跟红绿灯 */
 #endif
     Rc_Mode_Val = (int)rc_mode;
-    K8_Update(rc, rc_mode);
+    uint8_t lift_request = K8_Update(rc, rc_mode);
     static uint8_t s_prev_rc_mode = RC_MODE_STANDBY;
     static uint32_t s_route_t0 = 0;
 
@@ -742,7 +796,7 @@ void Tracking_Motion(void) {
     }
     Servo2_Cmd_En_Val = rc_mode == RC_MODE_MANUAL && rc.arm_fresh &&
                        Servo2_Boot_Mode_Val == 1 && !arm_wait_for_center;
-    Servo2_Jog(Servo2_Cmd_En_Val && arm_stick);
+    Servo2_Jog(Servo2_Cmd_En_Val && arm_stick, lift_request);
     Servo_Key_Probe(rc);
 #if CFG_SERVO3_KEY_POSITION
     Servo_UpdatePosition(&s_servo3_cfg, &s_servo3_jog, rc, rc_mode);

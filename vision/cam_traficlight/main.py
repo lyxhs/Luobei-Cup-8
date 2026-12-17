@@ -3,11 +3,26 @@
 # 灯色 00 灭 / 01 红 / 02 绿 / 03 黄，500ms 发一帧，没目标也要照发 00。
 # 检测框另外用 comm 协议投给 MaixVision，方便在电脑上看效果。
 
-from maix import camera, display, image, nn, app, comm
+from maix import camera, display, image, nn, app, comm, _maix
 
 import struct
 import os
+import signal
+import sys
 import time as pytime
+
+# SIGTERM 也按 MaixPy 自带的方式安全退出：
+# MaixPy 默认接管 SIGINT/SIGILL/SIGABRT，不接管 SIGTERM。
+# MaixCAM 必须在这里调用 do_exit_function() 释放多媒体资源，
+# 否则可能卡在 vpss_stop_grp（D 状态）。
+def _on_sigterm(signum, frame):
+    print("收到 SIGTERM，准备退出", flush=True)
+    app.set_exit_flag(True)
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    _maix.util.do_exit_function()
+    sys.exit(0)
+
+signal.signal(signal.SIGTERM, _on_sigterm)
 
 # 模型优先用脚本同目录那份，整个文件夹拷到哪都能跑，没有才退回设备目录
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,10 +41,11 @@ ENABLE_UART = True
 UART_DEV = "/dev/ttyS1"      # ttyS0 被 MaixVision 占了，别用
 UART_BAUD = 115200
 SEND_INTERVAL_MS = 500       # 2Hz，验收要求每 500ms 一帧
-OFF_HOLD_MS = 300            # 丢目标后保持一会儿再报灭，防单帧漏检闪一下
 HEARTBEAT_MS = 200           # 心跳 5Hz：跟目标、判色都无关，只证明程序还活着
+OFF_HOLD_MS = 300            # 丢目标后保持一会儿再报灭，防单帧漏检闪一下
 
-ENABLE_DISPLAY = True        # 不看画面时关掉，能省背光和送显的功耗
+# 屏幕开关：默认关。运行中 touch /root/display_on 开屏，rm /root/display_on 关屏
+DISPLAY_FLAG = os.environ.get("DISPLAY_FLAG", "/root/display_on")
 
 SNAP_FLAG = "/tmp/snap.flag"  # touch 一下就存一张当前画面
 SNAP_PATH = "/tmp/snap.jpg"
@@ -158,6 +174,7 @@ class MainUart:
     # 灯色和心跳都是 1 字节数据，所以固定 6 字节，例如灭：AA 55 01 22 00 EF
     # CMD 0x21 = 电控发来的 start（板子->视觉），0x22 = 灯色，0x23 = 路线
     # 心跳用 0x24，避免和 0x21 的 start 帧混在一起（首帧序号也是 01，会完全撞上）
+    # 视觉在线由每 500ms 一帧的 0x22 灯色帧维持（固件 1500ms 无帧才判掉线）
     # 类别得按名字查表：333606 是 green=0/red=1/yellow=2，跟协议对不上
     # 另外绿灯是 02、黄灯是 03，老版是黄 02 绿 03，改协议最容易在这翻车
 
@@ -255,12 +272,12 @@ class MainUart:
             if not self._tx_error:
                 print("[串口] 心跳发送失败:", e)
                 self._tx_error = True
-
 detector = nn.YOLOv5(model=model_path)
 cam = camera.Camera(detector.input_width(),
                     detector.input_height(),
                     detector.input_format())
-dis = display.Display()
+dis = None                   # 屏幕按 /root/display_on 按需开启
+_disp_err = False
 p = comm.CommProtocol(buff_size=1024)
 
 color_judge = ColorJudge()
@@ -270,6 +287,7 @@ main_uart = MainUart()
 print(f"[启动] 模型输入 {detector.input_width()}x{detector.input_height()}，"
       f"类别 {detector.labels}")
 print(f"[启动] 颜色判断={'开' if ENABLE_COLOR_JUDGE else '关'}")
+print(f"[显示] 屏幕初始状态={'开' if os.path.exists(DISPLAY_FLAG) else '关'}（开关文件 {DISPLAY_FLAG}）")
 
 def encode_objs(objs):
     # 2B x, 2B y, 2B w, 2B h, 2B class, 4B score，发给 MaixVision
@@ -326,7 +344,26 @@ while not app.need_exit():
             _send_code = MainUart.OFF
         main_uart.send_code(_send_code)
 
-    if ENABLE_DISPLAY:
+    # 屏幕开关：存在 DISPLAY_FLAG 就开屏，否则关屏；运行中可随时切换
+    want_disp = os.path.exists(DISPLAY_FLAG)
+    if want_disp:
+        if dis is None and not _disp_err:
+            try:
+                dis = display.Display()
+                print("[显示] 屏幕已开启", flush=True)
+            except Exception as e:
+                print("[显示] 开启失败:", e, flush=True)
+                _disp_err = True
+    else:
+        _disp_err = False
+        if dis is not None:
+            try:
+                dis.close()
+            except Exception as e:
+                print("[显示] 关闭异常:", e, flush=True)
+            dis = None
+            print("[显示] 屏幕已关闭", flush=True)
+    if dis is not None:
         dis.show(img)
 
     if os.path.exists(SNAP_FLAG):
