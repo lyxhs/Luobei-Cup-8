@@ -65,6 +65,9 @@ CMD_ROUTE = 0x23            # 路线牌：1 字节数字
 SEND_INTERVAL_MS = 500      # 电控要求 500ms 一帧
 KEEP_LAST_MS = 800          # 丢目标后先保持一会儿再报 00，防单帧抖
 
+# 屏幕开关：默认关。运行中 touch /root/display_on 开屏，rm /root/display_on 关屏
+DISPLAY_FLAG = os.environ.get("DISPLAY_FLAG", "/root/display_on")
+
 # 找牌参数（和 signlock.py 同一套阈值）
 TH_DOT = [[62, 100, -25, 45, 8, 127], [45, 100, 40, 127, 25, 127]]
 TH_DOT_LOW = [[40, 100, -30, 50, 5, 127]]
@@ -697,11 +700,10 @@ if EXP_US > 0:
     except Exception as exc:
         print("曝光设置失败:", exc, flush=True)
 
+# 屏幕按 /root/display_on 按需开启；默认关
 disp = None
-try:
-    disp = display.Display()
-except Exception as exc:
-    print("显示器不可用（无头模式继续跑）:", exc, flush=True)
+_disp_err = False
+print("屏幕开关:", "开" if os.path.exists(DISPLAY_FLAG) else "关", DISPLAY_FLAG, flush=True)
 
 uart = None
 try:
@@ -804,11 +806,31 @@ while not app.need_exit():
         print("[%d] box=%s raw=%s %.2f vote=%s 发=%02X" % (
             n, box, label, prob, voter.digit, code), flush=True)
 
+    # 屏幕开关：存在 DISPLAY_FLAG 就开屏，否则关屏；运行中可随时切换
+    want_disp = os.path.exists(DISPLAY_FLAG)
+    if want_disp:
+        if disp is None and not _disp_err:
+            try:
+                disp = display.Display()
+                print("屏幕已开启", flush=True)
+            except Exception as exc:
+                print("显示器不可用（无头模式继续跑）:", exc, flush=True)
+                _disp_err = True
+    else:
+        _disp_err = False
+        if disp is not None:
+            try:
+                disp.close()
+            except Exception as exc:
+                print("关闭显示异常:", exc, flush=True)
+            disp = None
+            print("屏幕已关闭", flush=True)
     if disp is not None:
         try:
             disp.show(img)
         except Exception as exc:
             print("显示失败，后续只跑识别:", exc, flush=True)
+            _disp_err = True
             disp = None
 
 # ---------------- 正常退出 ----------------

@@ -44,7 +44,8 @@ SEND_INTERVAL_MS = 500       # 2Hz，验收要求每 500ms 一帧
 HEARTBEAT_MS = 200           # 心跳 5Hz：跟目标、判色都无关，只证明程序还活着
 OFF_HOLD_MS = 300            # 丢目标后保持一会儿再报灭，防单帧漏检闪一下
 
-ENABLE_DISPLAY = True        # 不看画面时关掉，能省背光和送显的功耗
+# 屏幕开关：默认关。运行中 touch /root/display_on 开屏，rm /root/display_on 关屏
+DISPLAY_FLAG = os.environ.get("DISPLAY_FLAG", "/root/display_on")
 
 SNAP_FLAG = "/tmp/snap.flag"  # touch 一下就存一张当前画面
 SNAP_PATH = "/tmp/snap.jpg"
@@ -275,7 +276,8 @@ detector = nn.YOLOv5(model=model_path)
 cam = camera.Camera(detector.input_width(),
                     detector.input_height(),
                     detector.input_format())
-dis = display.Display()
+dis = None                   # 屏幕按 /root/display_on 按需开启
+_disp_err = False
 p = comm.CommProtocol(buff_size=1024)
 
 color_judge = ColorJudge()
@@ -285,6 +287,7 @@ main_uart = MainUart()
 print(f"[启动] 模型输入 {detector.input_width()}x{detector.input_height()}，"
       f"类别 {detector.labels}")
 print(f"[启动] 颜色判断={'开' if ENABLE_COLOR_JUDGE else '关'}")
+print(f"[显示] 屏幕初始状态={'开' if os.path.exists(DISPLAY_FLAG) else '关'}（开关文件 {DISPLAY_FLAG}）")
 
 def encode_objs(objs):
     # 2B x, 2B y, 2B w, 2B h, 2B class, 4B score，发给 MaixVision
@@ -341,7 +344,26 @@ while not app.need_exit():
             _send_code = MainUart.OFF
         main_uart.send_code(_send_code)
 
-    if ENABLE_DISPLAY:
+    # 屏幕开关：存在 DISPLAY_FLAG 就开屏，否则关屏；运行中可随时切换
+    want_disp = os.path.exists(DISPLAY_FLAG)
+    if want_disp:
+        if dis is None and not _disp_err:
+            try:
+                dis = display.Display()
+                print("[显示] 屏幕已开启", flush=True)
+            except Exception as e:
+                print("[显示] 开启失败:", e, flush=True)
+                _disp_err = True
+    else:
+        _disp_err = False
+        if dis is not None:
+            try:
+                dis.close()
+            except Exception as e:
+                print("[显示] 关闭异常:", e, flush=True)
+            dis = None
+            print("[显示] 屏幕已关闭", flush=True)
+    if dis is not None:
         dis.show(img)
 
     if os.path.exists(SNAP_FLAG):
