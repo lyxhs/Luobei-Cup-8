@@ -26,11 +26,11 @@ static const uint16_t s_pin[5] =
 };
 
 void BSP_Gray_Init(void) {
-    Weight[0] = 3.0f;
-    Weight[1] = 2.1f;
+    Weight[0] = 4.5f;
+    Weight[1] = 3.0f;
     Weight[2] = 0;
-    Weight[3] = -2.1f;
-    Weight[4] = -3.0f;
+    Weight[3] = -3.0f;
+    Weight[4] = -4.5f;
 }
 
 static void BSP_Gray_ReadMask(void) {

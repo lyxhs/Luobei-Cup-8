@@ -66,6 +66,7 @@ typedef struct {
     uint16_t min_loop_ms;      /* 出圈两次"分开"之间的最短间隔，防止抖动误判 */
     uint16_t max_loop_ms;      /* 兜底：一直没出圈也别把所有逻辑卡在 RUN */
     uint16_t debug_stop_ms;    /* 调试：识别到进圈先停车多少 ms（0 = 正常跑） */
+    uint16_t tan3_stop_ms;     /* 调试：第 3 条切线成立后原地暂停多少 ms（0 = 正常跑） */
     uint16_t enter_timeout_ms; /* 第 1 次分开后多久还没等到第 2 次，就判为假分开并恢复 */
     uint8_t  enter_splits;     /* 进圈要连续检测到几次"分开"（本场地=2） */
     uint8_t  exit_splits;      /* 出圈要连续检测到几次"分开"（本场地=2） */

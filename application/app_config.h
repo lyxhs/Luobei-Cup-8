@@ -20,7 +20,7 @@
  * 现在已改为引用本宏，改这里就是改运动学。 */
 #define CFG_WHEEL_RADIUS         0.026f   /* 车轮半径 m，决定转速换算成车速 */
 #define CFG_HALF_WHEELBASE       0.105f  /* 前后轮中心距的一半 m */
-#define CFG_HALF_TRACK           0.125f   /* 左右轮中心距的一半 m */
+#define CFG_HALF_TRACK           0.12f   /* 左右轮中心距的一半 m */
 
 /* ==================== 3. 限速 ==================== */
 #define CFG_MAX_LINEAR_MPS       0.10f    /* 整车最大平移速度 m/s */
@@ -33,7 +33,7 @@
 
 /* ==================== 4. 目标斜坡 ==================== */
 #define CFG_ACC_LINEAR           1.50f    /* 整车加速能多快 m/s²（太大打滑，太小肉） */
-#define CFG_ACC_ANGULAR          6.00f    /* 整车转向能多快 rad/s² */
+#define CFG_ACC_ANGULAR          5.00f    /* 整车转向能多快 rad/s² */
 
 /* ==================== 5. 速度环 PID（左/右轮分开）==================== */
 /* 输出是占空比，反馈是转速；右侧电机同占空比转速更快，所以单独一组参数 */
@@ -70,13 +70,13 @@
 
 /* ==================== 8. 行为状态机参数 ==================== */
 /* 以下为 V2.2 基线：转弯靠定时结束，不靠探头判上线 */
-#define CFG_LINE_VX              0.17f    /* 循迹时小车往前跑的速度 m/s */
-#define CFG_TURN_WZ              1.35f    /* 原地转弯角速度 rad/s（左转正/右转负） */
-#define CFG_TURN_TIME_S          1.10f    /* 正常转弯时长：约90°，到时自动回循迹 */
+#define CFG_LINE_VX              0.18f    /* 循迹时小车往前跑的速度 m/s */
+#define CFG_TURN_WZ              1.20f    /* 原地转弯角速度 rad/s（左转正/右转负） */
+#define CFG_TURN_TIME_S          1.20f    /* 正常转弯时长：约90°，到时自动回循迹 */
 #define CFG_TURN_TIMEOUT_S       1.60f    /* 转弯超时：超过则停车保护 */
 
 //循迹PID参数（灰度偏离黑线时往回修的力度）
-#define CFG_Tracking_PID_KP      0.11f
+#define CFG_Tracking_PID_KP      0.15f
 #define CFG_Tracking_PID_KI      0.005f
 
 /* ==================== 9. 圆（相切环）识别 ====================
@@ -108,6 +108,7 @@
  * 所以先保留 4000；要缩短得先解决交汇点误判切点（见 BSP_Gray_CirclePattern）。 */
 #define CFG_CIRCLE_ENTER_TIMEOUT_MS 4000
 #define CFG_CIRCLE_DEBUG_STOP_MS  300    /* 调试：进圈后原地停车多少 ms，0 = 正常跑 */
+#define CFG_CIRCLE_TAN3_DEBUG_STOP_MS 300 /* 调试：第 3 条切线成立后原地暂停多少 ms，0 = 关闭 */
 
 /* ==================== 10. 路线选择（任务阶段机）==================== */
 /* 路线号 1=左边通道 2=中间直行 3=右边通道（红方；蓝方整体镜像） */
@@ -176,6 +177,8 @@
 #define CFG_VISION_COLOR_STABLE_MS 250    /* 颜色保持不变多久才认（防单帧误判） */
 #define CFG_VISION_ALIVE_MS       1500    /* 多久没收到帧就认为视觉掉线（仅观测） */
 #define CFG_VISION_LIGHT_ENABLE   1       /* 1 = 红绿灯闸门生效；0 = 完全忽略颜色 */
+/* 1 = 全局识别红灯（任何阶段都停）；0 = 仅在 LightArmed=1（出圆之后）才认红。 */
+#define CFG_VISION_LIGHT_GLOBAL   1
 #define CFG_VISION_DEBUG          0       /* 1 = 台架联调：强制待机，绿灯慢速走、红/黄停；比赛必须改 0 */
 #define CFG_VISION_DEBUG_VX       0.12f   /* 台架绿灯前进速度 m/s */
 
@@ -239,7 +242,7 @@
 /* ==================== 14. 场地方位（红蓝方）==================== */
 /* 红方：建筑区在左、中轴线在右；蓝方完全镜像。比赛抽签后现场设定。
  * 只在遥控器待机（STANDBY）时长按 K8 切换，自动阶段中按键无效。 */
-#define CFG_TEAM_SIDE_DEFAULT     0     /* 上电默认：0 = 红方，1 = 蓝方（当前=蓝方） */
+#define CFG_TEAM_SIDE_DEFAULT     1     /* 上电默认：0 = 红方，1 = 蓝方（当前=蓝方） */
 #define CFG_SIDE_KEY              0x10    /* 遥控器 K8（PA6，bit4） */
 #define CFG_SIDE_HOLD_MS          1500    /* 按住多久算一次换边 */
 #define CFG_SIDE_STICK_TH         200     /* 摇杆回中判定阈值（满杆1000）；太小会被中位漂移挡住按键 */

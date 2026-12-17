@@ -122,6 +122,7 @@ static const TaskCircleCfg_t s_circle_cfg = {
     .min_loop_ms      = CFG_CIRCLE_MIN_LOOP_MS,
     .max_loop_ms      = CFG_CIRCLE_MAX_LOOP_MS,
     .debug_stop_ms    = CFG_CIRCLE_DEBUG_STOP_MS,
+    .tan3_stop_ms     = CFG_CIRCLE_TAN3_DEBUG_STOP_MS,
     .enter_timeout_ms = CFG_CIRCLE_ENTER_TIMEOUT_MS,
     .enter_splits     = CFG_CIRCLE_ENTER_SPLITS,
     .exit_splits      = CFG_CIRCLE_EXIT_SPLITS,
@@ -654,17 +655,17 @@ static void Servo_UpdatePosition(const ServoJogConfig *cfg, ServoJogState *state
 
 static uint8_t Light_Gate(VisionState_t vis) {
     /* 规则：看到红灯就停；其他一切情况（绿/黄/灭/视觉掉线）都正常行驶。
-     * 但必须等 LightArmed（进圆/出圈后）才认红：
-     * 发车线附近有红色启动区/红色道具，相机很容易把它判成红灯，
-     * 不设这个门就会在起点一直停车、根本发不出去。 */
+     * CFG_VISION_LIGHT_GLOBAL=1：全局认红，任何阶段都生效；
+     * CFG_VISION_LIGHT_GLOBAL=0：仍要求 LightArmed（出圆之后）才认红，
+     * 否则起点附近的红色启动区/道具会让车停在发车线。 */
     if (CFG_VISION_LIGHT_ENABLE == 0) {
         return 0;
     }
     if (vis.alive == 0u) {          /* 视觉掉线：收不到红灯，按正常行驶 */
         return 0;
     }
-    if (Task_GetLightArmed() == 0u) {   /* 还没到红绿灯路段：不认红 */
-        return 0;
+    if (CFG_VISION_LIGHT_GLOBAL == 0 && Task_GetLightArmed() == 0u) {
+        return 0;                   /* 非全局模式：还没到红绿灯路段不认红 */
     }
     return (vis.color == VISION_COLOR_RED) ? 1u : 0u;
 }

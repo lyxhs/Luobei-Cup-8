@@ -57,6 +57,7 @@ static uint8_t  s_circle_tan_base = 0U; /* 进圈完成时的切线数：出口 
 /* 红方第 3 条切线（出圈第一条）的兜底计数：车身加大后出圈对不准切点，
  * 切点会表现为"右侧三路全黑"，单独数连续拍数。 */
 static uint8_t  s_red_tan3_cnt = 0U;
+static uint16_t s_tan3_pause_ms = 0U; /* 调试：第 3 条切线后原地暂停剩余 ms */
 /* 切点释放去抖：连续"非切点"拍数。初值给满，允许复位后第一次切线。 */
 static uint8_t  s_tan_low_cnt = 255U;
 /* 连续"非切点"的毫秒数：图案真正离开切点多久。
@@ -115,6 +116,7 @@ static void Task_CircleReset(void) {
     s_circle_tan_total = 0U;         /* 复位全程切线计数：进圈重新从第 1 次开始 */
     s_circle_tan_base = 0U;
     s_red_tan3_cnt = 0U;
+    s_tan3_pause_ms = 0U;
     s_tan_low_cnt = 255U;            /* 复位后第一次切线允许立即产生 */
     s_tan_low_ms = 60000.0f;
     s_tan_gap_ms = 60000.0f;         /* 复位后第一次切线不受间隔限制 */
@@ -264,12 +266,19 @@ static int Circle_RedThirdTan(void) {
         return 0;
     }
 
-    if (Gray_Check[0] && Gray_Check[1] && Gray_Check[2]) {
-        if (s_red_tan3_cnt < TASK_RED_TAN3_N) {
-            s_red_tan3_cnt++;
+    /* 第 3 条切点的图案：右侧三路全黑，或五路全黑（ALL）。
+     * ALL 本身包含 S1/S2/S3，这里显式列出，便于现场对照读数。 */
+    {
+        int right_three = (Gray_Check[0] && Gray_Check[1] && Gray_Check[2]);
+        int all_black = (Gray_Check[0] && Gray_Check[1] && Gray_Check[2] &&
+                         Gray_Check[3] && Gray_Check[4]);
+        if (right_three || all_black) {
+            if (s_red_tan3_cnt < TASK_RED_TAN3_N) {
+                s_red_tan3_cnt++;
+            }
+        } else {
+            s_red_tan3_cnt = 0U;
         }
-    } else {
-        s_red_tan3_cnt = 0U;
     }
 
     return (s_red_tan3_cnt >= TASK_RED_TAN3_N) ? 1 : 0;
@@ -347,6 +356,11 @@ static int Circle_TangentEdge(GrayCirclePattern_t pat, float dt) {
             s_tan_gap_ms = 0.0f;            /* 有效边沿，重新计时 */
             if (s_circle_tan_total < 255U) {
                 s_circle_tan_total++;
+            }
+            /* 调试：第 3 条切线成立时原地暂停一小段时间，方便现场确认识别点。 */
+            if (s_circle_state == CIRCLE_RUN && s_circle_tan_total == 3U &&
+                s_circle_cfg.tan3_stop_ms != 0U) {
+                s_tan3_pause_ms = s_circle_cfg.tan3_stop_ms;
             }
         }
     }
@@ -427,9 +441,8 @@ static void Task_Circle_Tick(float dt, int tangent_edge) {
 
     case CIRCLE_RUN:
         s_circle_ms += dt * 1000.0f;
-        /* 出圈判据：进圈之后再数 N 个切线就算出口（默认 1，加上进圈的 2 次相当于全程第 3 次）。
-         * 原来直接比"全程第 3 次"，绕圆时 S1 常常一直黑，图案不再产生上升沿，
-         * 第 3 个边沿压根不来 → 一直留在圆里。按"进圈后的增量"数就稳了。 */
+        /* 出圈判据：进圈后再数满 exit_total_n 个切线就算出口。
+         * 由进圈后增量计数（tan_total - tan_base）判断，不直接比全程第几个。 */
         if (s_circle_ms >= s_circle_cfg.min_loop_ms &&
             (uint8_t)(s_circle_tan_total - s_circle_tan_base) >= s_circle_cfg.exit_total_n) {
             s_circle_state = CIRCLE_DONE;
@@ -507,14 +520,14 @@ static int Task_TurnLogicEnabled(void) {
  * 物理依据：内侧轮速度 = vx − k·ω，偏移大时 k·ω 会吃掉 vx；
  * 降速让车走一条"更紧但走得出来"的弧，而不是原地搓。
  * 用"连续 N 拍"判定 + 逐拍衰减做滞回，避免在阈值附近来回切。 */
-#define TASK_BIG_ERR_W         2.0f   /* |weight| 超过这个算大偏移（最外侧探头压线） */
-#define TASK_BIG_ERR_N         5U     /* 连续几拍才进入降速 */
+#define TASK_BIG_ERR_W         3.0f   /* |weight| 超过这个算大偏移（最外侧探头压线） */
+#define TASK_BIG_ERR_N         2U     /* 连续几拍才进入降速 */
 #define TASK_BIG_ERR_VX_RATIO  0.5f   /* 降速到 line_vx × 这个比例 */
 
 /* 转弯前保持直行的拍数（10ms/拍），V2.2 原值 45。
- * 默认 60 拍 ≈ 600ms，0.17m/s 下先直行约 10.2cm 再转；所有转弯都用这个。
+ * 默认 55 拍 ≈ 550ms，0.17m/s 下先直行约 9.35cm 再转；所有转弯都用这个。
  * 只有 3 号路"进圆之前那个交汇点"的转向单独用 75 拍（≈750ms / 12.75cm）。 */
-#define TASK_TURN_DELAY_N          60
+#define TASK_TURN_DELAY_N          55
 #define TASK_TURN_DELAY_N_ROUTE3   75
 
 /* 直角弯确认拍数：图案要连续这么多拍都是同一种 TurnLeft/TurnRight 才起转。
@@ -672,7 +685,6 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
                 Task_StartTurnEx(Task_MirrorLeft(1), 0.45f, 1.0f, 0);   /* 蓝右 / 红左 */
                 s_phase = TASK_PHASE_CIRCLE;
                 s_phase_ms = 0U;
-                s_light_armed = 1U;
                 Task_CircleReset();
             }
         } else if (s_mission_cfg.route == 3U) {
@@ -688,7 +700,6 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
                 Task_StartTurnEx(Task_MirrorLeft(0), 1.35f, 1.1f, TASK_TURN_DELAY_N_ROUTE3);
                 s_phase = TASK_PHASE_CIRCLE;
                 s_phase_ms = 0U;
-                s_light_armed = 1U;
                 Task_CircleReset();
             }
         } else {
@@ -719,7 +730,6 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
             Task_StartTurnEx(Task_MirrorLeft(0), 0.5f, 1.1f, 0);
             s_phase = TASK_PHASE_CIRCLE;
             s_phase_ms = 0U;
-            s_light_armed = 1U;
             Task_CircleReset();
         }
         break;
@@ -728,6 +738,7 @@ static void Task_Phase_Tick(float dt, TaskGrayState_t gray) {
         if (s_circle_state == CIRCLE_DONE) {
             s_phase = TASK_PHASE_FINISH;
             s_phase_ms = 0U;
+            s_light_armed = 1U;    /* 出圆之后才开始检测红绿灯 */
             /* 刚出圈：出口那个拐角图案会被 FINISH 的通用直角判据抢转，
              * 先封锁一段时间再放开。 */
             s_after_circle = 1U;   /* 出圈后先按 After 表跟，别被切点往右带 */
@@ -786,6 +797,12 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
     if (s_hold != 0U) {
         return out;      /* 原地保持：状态机冻结，输出零速度 */
     }
+    if (s_tan3_pause_ms > 0U) {
+        uint16_t step = (uint16_t)(dt * 1000.0f);
+        s_tan3_pause_ms = (s_tan3_pause_ms > step)
+                        ? (uint16_t)(s_tan3_pause_ms - step) : 0U;
+        return out;      /* 第 3 条切线调试暂停：冻结状态机并输出零速度 */
+    }
 
     /* 边沿检测每拍都做（转弯期间也做），目的是让 prev 始终跟得上实际图案，
      * 这样转弯结束后不会凭空产生假边沿。
@@ -803,7 +820,7 @@ BodyVel_t Task_Update(float dt, TaskGrayState_t gray, float gray_weight,
 
     case TASK_LINE_FOLLOW:
         /* 调试：识别到切点后原地停车，out 保持 {0,0,0} */
-        if (s_circle_state == CIRCLE_HOLD) {
+        if (s_circle_state == CIRCLE_HOLD || s_tan3_pause_ms > 0U) {
             break;
         }
 
