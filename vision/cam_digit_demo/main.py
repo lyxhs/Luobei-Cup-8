@@ -802,7 +802,7 @@ while not app.need_exit():
             except Exception as exc:
                 print("串口写失败:", exc, flush=True)
 
-    if n % 30 == 0:
+    if n == 1 or n % 30 == 0:
         print("[%d] box=%s raw=%s %.2f vote=%s 发=%02X" % (
             n, box, label, prob, voter.digit, code), flush=True)
 
