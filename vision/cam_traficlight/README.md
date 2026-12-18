@@ -50,7 +50,7 @@ python3 main.py
 | 帧格式 | `AA 55 LEN CMD DATA CRC8`（LEN 为数据字节数，灯色/心跳固定 6 字节） |
 | 命令字 | `CMD = 0x24` 心跳、`CMD = 0x21` 电控 start、`CMD = 0x22` 灯色、`CMD = 0x23` 路线，各带 1 字节数据 |
 | 校验 | CRC8：多项式 `0x07`、初值 `0x00`，覆盖 `LEN + CMD + DATA` |
-| 频率 | 2 Hz（`SEND_INTERVAL_MS = 500`）；**没灯也照发 `00`，不能停发** |
+| 频率 | 4 Hz（`SEND_INTERVAL_MS = 250`，原 2Hz/500ms 翻倍）；**没灯也照发 `00`，不能停发** |
 
 | DATA | 含义 |
 |---|---|
@@ -141,3 +141,4 @@ mv /etc/init.d/S98timelapse /etc/init.d/S98timelapse.off    # 关掉定时拍照
 | light1.8 | 333606 | 判色算法优化：检测框缩到 12×12 小图后逐像素整数投票，判色 19.6ms → 2.4ms（不靠限帧率省电） |
 | light1.9 | 333606 | 新增 `CMD=0x21` 心跳帧（5Hz、无条件发），电控据此判视觉存活；固件同步支持 |
 | light2.0 | 333606 | 与队友远端合并：帧恢复为六字节（`LEN + CRC8`）与板上固件对齐，四字节改动撤销 |
+| light2.1 | 333606 | 灯色帧频率翻倍：2Hz → 4Hz（`SEND_INTERVAL_MS` 500 → 250）；相机关闭 WiFi 降温（`vision/tools/camera_wifi.sh`） |
