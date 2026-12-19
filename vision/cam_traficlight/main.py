@@ -41,7 +41,7 @@ ENABLE_UART = True
 UART_DEV = "/dev/ttyS1"      # ttyS0 被 MaixVision 占了，别用
 UART_BAUD = 115200
 SEND_INTERVAL_MS = 500       # 2Hz，验收要求每 500ms 一帧
-HEARTBEAT_MS = 200           # 心跳 5Hz：跟目标、判色都无关，只证明程序还活着
+HEARTBEAT_MS = 500           # 心跳 2Hz：跟目标、判色都无关，只证明程序还活着
 OFF_HOLD_MS = 300            # 丢目标后保持一会儿再报灭，防单帧漏检闪一下
 
 # 屏幕开关：默认关。运行中 touch /root/display_on 开屏，rm /root/display_on 关屏
@@ -329,7 +329,7 @@ while not app.need_exit():
                 if best_color is None or obj.score > best_color[1]:
                     best_color = (color, obj.score)
 
-    # 心跳：不管有没有目标、判色开没开，每 200ms 一帧
+    # 心跳：不管有没有目标、判色开没开，每 500ms 一帧
     if ENABLE_UART and now_ms - _last_hb_ms >= HEARTBEAT_MS:
         _last_hb_ms = now_ms
         _hb_seq = (_hb_seq + 1) & 0xFF

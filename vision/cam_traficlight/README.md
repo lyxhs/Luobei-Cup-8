@@ -67,7 +67,7 @@ python3 main.py
 
 ### 心跳（`CMD = 0x24`）
 
-`AA 55 01 24 <序号> <CRC>`，**5 Hz**（`HEARTBEAT_MS = 200`），序号 0~255 循环（seq=0 为 `AA 55 01 24 00 91`）。
+`AA 55 01 24 <序号> <CRC>`，**2 Hz**（`HEARTBEAT_MS = 500`），序号 0~255 循环（seq=0 为 `AA 55 01 24 00 91`）。
 
 > `0x21` 是电控发给视觉的 start（`AA 55 01 21 01 D7`）。心跳以前用 `0x21`，首帧序号 01 时与 start 帧完全相同，现在改用 `0x24`。
 
@@ -143,3 +143,4 @@ mv /etc/init.d/S98timelapse /etc/init.d/S98timelapse.off    # 关掉定时拍照
 | light2.0 | 333606 | 与队友远端合并：帧恢复为六字节（`LEN + CRC8`）与板上固件对齐，四字节改动撤销 |
 | light2.1 | 333606 | 相机关闭 WiFi 降温（`vision/tools/camera_wifi.sh`）；灯色帧频率曾改 4Hz，见 light2.2 回退 |
 | light2.2 | 333606 | 灯色帧频率恢复 2Hz（`SEND_INTERVAL_MS` 250 → 500） |
+| light2.3 | 333606 | 心跳频率改为 2Hz（`HEARTBEAT_MS` 200 → 500） |
