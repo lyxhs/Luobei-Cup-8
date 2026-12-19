@@ -1,6 +1,6 @@
 # 红绿灯识别：YOLO 找灯牌，再对框内做 HSV 判色，结果经串口发给主控。
 # 串口协议跟电控 bsp/bsp_vision_uart.c 对齐：AA 55 LEN CMD DATA CRC8（6 字节）
-# 灯色 00 灭 / 01 红 / 02 绿 / 03 黄，250ms 发一帧（4Hz），没目标也要照发 00。
+# 灯色 00 灭 / 01 红 / 02 绿 / 03 黄，500ms 发一帧（2Hz），没目标也要照发 00。
 # 检测框另外用 comm 协议投给 MaixVision，方便在电脑上看效果。
 
 from maix import camera, display, image, nn, app, comm, _maix
@@ -40,7 +40,7 @@ ENABLE_COLOR_JUDGE = True
 ENABLE_UART = True
 UART_DEV = "/dev/ttyS1"      # ttyS0 被 MaixVision 占了，别用
 UART_BAUD = 115200
-SEND_INTERVAL_MS = 250       # 4Hz（原 2Hz/500ms，按电控要求翻倍）
+SEND_INTERVAL_MS = 500       # 2Hz，验收要求每 500ms 一帧
 HEARTBEAT_MS = 200           # 心跳 5Hz：跟目标、判色都无关，只证明程序还活着
 OFF_HOLD_MS = 300            # 丢目标后保持一会儿再报灭，防单帧漏检闪一下
 
@@ -174,7 +174,7 @@ class MainUart:
     # 灯色和心跳都是 1 字节数据，所以固定 6 字节，例如灭：AA 55 01 22 00 EF
     # CMD 0x21 = 电控发来的 start（板子->视觉），0x22 = 灯色，0x23 = 路线
     # 心跳用 0x24，避免和 0x21 的 start 帧混在一起（首帧序号也是 01，会完全撞上）
-    # 视觉在线由每 250ms 一帧的 0x22 灯色帧维持（固件 1500ms 无帧才判掉线）
+    # 视觉在线由每 500ms 一帧的 0x22 灯色帧维持（固件 1500ms 无帧才判掉线）
     # 类别得按名字查表：333606 是 green=0/red=1/yellow=2，跟协议对不上
     # 另外绿灯是 02、黄灯是 03，老版是黄 02 绿 03，改协议最容易在这翻车
 
